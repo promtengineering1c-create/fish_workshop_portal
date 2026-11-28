@@ -205,13 +205,16 @@ ensure_image() {
 
 rollout_service() {
   local service="$1"
-  if command -v docker-rollout >/dev/null 2>&1 || docker rollout --help >/dev/null 2>&1; then
+  local has_plugin=0
+  if docker info --format '{{range .ClientInfo.Plugins}}{{.Name}} {{end}}' 2>/dev/null | grep -qw rollout; then
+    has_plugin=1
+  fi
+  if command -v docker-rollout >/dev/null 2>&1; then
     log "start-first rollout: $service (docker-rollout)"
-    if command -v docker-rollout >/dev/null 2>&1; then
-      docker-rollout -f "$COMPOSE_FILE" -t 120 "$service"
-    else
-      docker rollout -f "$COMPOSE_FILE" -t 120 "$service"
-    fi
+    docker-rollout -f "$COMPOSE_FILE" -t 120 "$service"
+  elif [[ "$has_plugin" -eq 1 ]]; then
+    log "start-first rollout: $service (docker rollout)"
+    docker rollout -f "$COMPOSE_FILE" -t 120 "$service"
   else
     log "WARN: docker-rollout absent; base-mode recreate for $service (~5-15s window)"
     "${COMPOSE[@]}" up -d --no-deps "$service"
@@ -293,6 +296,10 @@ main() {
   preflight
   ensure_image
 
+  log "validating application settings (AppConfig)"
+  "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint python web -c \
+    "from config.env import get_settings; get_settings()"
+
   log "starting postgres, redis"
   "${COMPOSE[@]}" up -d --no-deps postgres redis
   wait_healthy postgres 90
@@ -325,15 +332,24 @@ main() {
     log "skipping worker (ENABLE_WORKER=$ENABLE_WORKER; enable from Stage 7)"
   fi
 
-  # nginx: image is pinned; config-only change -> test + reload (zero downtime).
+  # nginx: reload only if running with identical nginx.conf hash; otherwise test and force-recreate (ADR-010).
+  local host_nginx_hash ctr_nginx_hash
+  host_nginx_hash="$(sha256sum nginx/nginx.conf | awk '{print $1}')"
+  ctr_nginx_hash=""
   if "${COMPOSE[@]}" ps --status running --services | grep -qx nginx; then
+    ctr_nginx_hash="$("${COMPOSE[@]}" exec -T nginx sha256sum /etc/nginx/nginx.conf 2>/dev/null | awk '{print $1}' || true)"
+  fi
+
+  if [[ -n "$ctr_nginx_hash" && "$host_nginx_hash" == "$ctr_nginx_hash" ]]; then
     log "nginx -t + reload"
     "${COMPOSE[@]}" exec -T nginx nginx -t
     "${COMPOSE[@]}" exec -T nginx nginx -s reload
   else
-    log "starting nginx"
-    "${COMPOSE[@]}" up -d --no-deps nginx
+    log "validating nginx.conf and recreating nginx (ADR-010)"
+    "${COMPOSE[@]}" run --rm --no-deps --entrypoint nginx nginx -t
+    "${COMPOSE[@]}" up -d --no-deps --force-recreate nginx
   fi
+  wait_healthy nginx 60
 
   # Stub -> real certificate in production, idempotent; skipped in dev/staging.
   issue_le_cert

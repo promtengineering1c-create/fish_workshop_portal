@@ -130,7 +130,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 if [[ "${EUID}" -eq 0 ]]; then
     SUDO_MODE="root"
@@ -178,7 +178,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
     ```bash
     (
-    set -Eeuo pipefail
+    set -euo pipefail
 
     TARGET_DIR="/srv/apps/fish_workshop_portal"
     MIGRATION_MODE="initial"
@@ -187,11 +187,25 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
     REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
 
-    for v in TARGET_DIR MIGRATION_MODE APP_ENV CODE_DELIVERY_METHOD; do
-        val="${!v}"
-        [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-            || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-    done
+    check_vars() {
+        while [ "$#" -ge 2 ]; do
+            v="$1"
+            val="$2"
+            shift 2
+            case "$val" in
+                ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                    echo "STOP: $v не подставлена: '$val'" >&2
+                    exit 26
+                    ;;
+            esac
+        done
+    }
+
+    check_vars \
+        TARGET_DIR "$TARGET_DIR" \
+        MIGRATION_MODE "$MIGRATION_MODE" \
+        APP_ENV "$APP_ENV" \
+        CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD"
 
     [[ "$TARGET_DIR" == /* ]] \
         || { echo "STOP: TARGET_DIR должна быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
@@ -348,7 +362,7 @@ require_value() {
     return 0
 }
 
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
@@ -416,18 +430,30 @@ pwd
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 MIGRATION_MODE="initial"
 APP_ENV="production"
 
 REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
 
-for v in MIGRATION_MODE APP_ENV; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV"
 
 case "$MIGRATION_MODE" in
     initial) ;;
@@ -570,17 +596,29 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 MIGRATION_MODE="initial"
 APP_ENV="production"
 REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
 
-for v in MIGRATION_MODE APP_ENV; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV"
 
 case "$MIGRATION_MODE" in
     initial) ;;
@@ -666,7 +704,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_SSH_PORT=22
 TARGET_SSH_USER=uralsfish
@@ -708,18 +746,32 @@ date -u +'%s %FT%TZ'
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
 MIGRATION_MODE="initial"
 APP_ENV="production"
 
-for v in TARGET_DIR ROLLBACK_DIR MIGRATION_MODE APP_ENV; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    ROLLBACK_DIR "$ROLLBACK_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV"
 
 DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}')"
 df -Ph "$TARGET_DIR" "$ROLLBACK_DIR" "$DOCKER_ROOT" | awk 'NR==1 || !seen[$0]++'
@@ -761,7 +813,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 MIGRATION_MODE="⚠️**<migration.mode>**"
 
@@ -805,17 +857,30 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 ROLLBACK_DIR="⚠️**<journal.rollback_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
 
-for v in TARGET_DIR ROLLBACK_DIR APP_ENV; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    ROLLBACK_DIR "$ROLLBACK_DIR" \
+    APP_ENV "$APP_ENV"
 
 cd "$TARGET_DIR"
 
@@ -889,17 +954,30 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 ROLLBACK_DIR="⚠️**<journal.rollback_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
 
-for v in TARGET_DIR ROLLBACK_DIR APP_ENV; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    ROLLBACK_DIR "$ROLLBACK_DIR" \
+    APP_ENV "$APP_ENV"
 
 cd "$TARGET_DIR"
 
@@ -953,18 +1031,32 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
 MIGRATION_MODE="initial"
 CODE_DELIVERY_METHOD="remote_git"
 
-for v in TARGET_DIR ROLLBACK_DIR MIGRATION_MODE CODE_DELIVERY_METHOD; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    ROLLBACK_DIR "$ROLLBACK_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD"
 
 [[ "$TARGET_DIR" == /* ]] \
     || { echo "STOP: TARGET_DIR должна быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
@@ -1045,18 +1137,32 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
 CODE_REF="0.1.0"
 
-for v in TARGET_DIR CODE_DELIVERY_METHOD REMOTE_URL CODE_REF; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD" \
+    REMOTE_URL "$REMOTE_URL" \
+    CODE_REF "$CODE_REF"
 
 [[ "$CODE_DELIVERY_METHOD" == "remote_git" ]] \
     || { echo "STOP: выбран Вариант А (remote_git), но CODE_DELIVERY_METHOD='$CODE_DELIVERY_METHOD'" >&2; exit 25; }
@@ -1103,7 +1209,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 SOURCE_PROJECT_DIR="⚠️**<source.project_dir>**"
@@ -1113,11 +1219,28 @@ TARGET_SSH_PORT="⚠️**<target.ssh.port>**"
 TARGET_SSH_USER="⚠️**<target.ssh.user>**"
 TARGET_SSH_HOST="⚠️**<target.ssh.host>**"
 
-for v in TARGET_DIR SOURCE_PROJECT_DIR CODE_DELIVERY_METHOD CODE_REF TARGET_SSH_PORT TARGET_SSH_USER TARGET_SSH_HOST; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    SOURCE_PROJECT_DIR "$SOURCE_PROJECT_DIR" \
+    CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD" \
+    CODE_REF "$CODE_REF" \
+    TARGET_SSH_PORT "$TARGET_SSH_PORT" \
+    TARGET_SSH_USER "$TARGET_SSH_USER" \
+    TARGET_SSH_HOST "$TARGET_SSH_HOST"
 
 [[ "$CODE_DELIVERY_METHOD" == "local_git" ]] \
     || { echo "STOP: выбран Вариант Б (local_git), но CODE_DELIVERY_METHOD='$CODE_DELIVERY_METHOD'" >&2; exit 25; }
@@ -1157,7 +1280,7 @@ rsync -az -e "ssh -p $TARGET_SSH_PORT -o BatchMode=yes -o ConnectTimeout=10" \
 
 ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
     "${TARGET_SSH_USER}@${TARGET_SSH_HOST}" bash -s -- "$TARGET_DIR" "$TGT_BUNDLE" "$BUNDLE_REF" "$TARGET_COMMIT" <<'EOF'
-set -Eeuo pipefail
+set -euo pipefail
 TGT_DIR="$1"
 BUNDLE_PATH="$2"
 REF_NAME="$3"
@@ -1188,7 +1311,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 SOURCE_PROJECT_DIR="⚠️**<source.project_dir>**"
@@ -1197,11 +1320,27 @@ TARGET_SSH_PORT="⚠️**<target.ssh.port>**"
 TARGET_SSH_USER="⚠️**<target.ssh.user>**"
 TARGET_SSH_HOST="⚠️**<target.ssh.host>**"
 
-for v in TARGET_DIR SOURCE_PROJECT_DIR CODE_DELIVERY_METHOD TARGET_SSH_PORT TARGET_SSH_USER TARGET_SSH_HOST; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    SOURCE_PROJECT_DIR "$SOURCE_PROJECT_DIR" \
+    CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD" \
+    TARGET_SSH_PORT "$TARGET_SSH_PORT" \
+    TARGET_SSH_USER "$TARGET_SSH_USER" \
+    TARGET_SSH_HOST "$TARGET_SSH_HOST"
 
 [[ "$CODE_DELIVERY_METHOD" == "no_git" ]] \
     || { echo "STOP: выбран Вариант В (no_git), но CODE_DELIVERY_METHOD='$CODE_DELIVERY_METHOD'" >&2; exit 25; }
@@ -1220,7 +1359,7 @@ rsync -az --delete \
 
 ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
     "${TARGET_SSH_USER}@${TARGET_SSH_HOST}" bash -s -- "$TARGET_DIR" <<'EOF'
-set -Eeuo pipefail
+set -euo pipefail
 cd "$1"
 for req in docker-compose.yml scripts/deploy.sh scripts/cc.sh; do
     [[ -f "$req" ]] || { echo "STOP: в доставленном коде отсутствует обязательный файл '$req'" >&2; exit 1; }
@@ -1301,7 +1440,7 @@ rsync -az --chmod=F600 \
 
 ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
     "${TARGET_SSH_USER}@${TARGET_SSH_HOST}" bash -s -- "$TARGET_DIR" "$APP_ENV" <<'EOF'
-set -Eeuo pipefail
+set -euo pipefail
 cd "$1"
 APP_ENV="$2"
 [[ -f ".env.${APP_ENV}" || -f ".env" ]] \
@@ -1328,17 +1467,30 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 MIGRATION_MODE="⚠️**<migration.mode>**"
 APP_ENV="⚠️**<application.app_env>**"
 
-for v in TARGET_DIR MIGRATION_MODE APP_ENV; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV"
 
 [[ "$MIGRATION_MODE" == "update" ]] \
     || { echo "STOP: выбран шаг 4.3.1.Б (update), но MIGRATION_MODE='$MIGRATION_MODE'" >&2; exit 25; }
@@ -1521,18 +1673,32 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
 IMAGES_METHOD="⚠️**<images.method>**"
 APP_IMAGE_TAG="⚠️**<images.app_tag>**"
 
-for v in TARGET_DIR APP_ENV IMAGES_METHOD APP_IMAGE_TAG; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    APP_ENV "$APP_ENV" \
+    IMAGES_METHOD "$IMAGES_METHOD" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG"
 
 [[ "$IMAGES_METHOD" == "registry" ]] \
     || { echo "STOP: выбран Вариант А (registry), но IMAGES_METHOD='$IMAGES_METHOD'" >&2; exit 25; }
@@ -1568,18 +1734,32 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
-IMAGES_METHOD="⚠️**<images.method>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+APP_ENV="production"
+IMAGES_METHOD="build"
+APP_IMAGE_TAG="0.1.0"
 
-for v in TARGET_DIR APP_ENV IMAGES_METHOD APP_IMAGE_TAG; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    APP_ENV "$APP_ENV" \
+    IMAGES_METHOD "$IMAGES_METHOD" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG"
 
 [[ "$IMAGES_METHOD" == "build" ]] \
     || { echo "STOP: выбран Вариант Б (build), но IMAGES_METHOD='$IMAGES_METHOD'" >&2; exit 25; }
@@ -1592,17 +1772,19 @@ APP_IMAGE="$(APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh c
     || { echo "STOP: не удалось определить образ приложения с тегом ':${APP_IMAGE_TAG}' из docker-compose.yml" >&2; exit 1; }
 
 APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh build
-APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh pull --policy missing
-APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh build cert-init
+APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh pull --ignore-buildable --policy missing
 if [[ "$APP_ENV" == "production" ]]; then
     APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh --profile tls pull --policy missing certbot
 fi
+
+CONFIG_ARGS=(config --images)
+[[ "$APP_ENV" == "production" ]] && CONFIG_ARGS=(--profile tls config --images)
 
 while IFS= read -r img; do
     [[ -z "$img" ]] && continue
     docker image inspect "$img" >/dev/null 2>&1 \
         || { echo "STOP: обязательный образ стека '$img' отсутствует в локальном Docker" >&2; exit 1; }
-done < <(APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh config --images)
+done < <(APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh "${CONFIG_ARGS[@]}")
 
 APP_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$APP_IMAGE")"
 
@@ -1620,7 +1802,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
@@ -1630,11 +1812,28 @@ TARGET_SSH_PORT="⚠️**<target.ssh.port>**"
 TARGET_SSH_USER="⚠️**<target.ssh.user>**"
 TARGET_SSH_HOST="⚠️**<target.ssh.host>**"
 
-for v in TARGET_DIR APP_ENV IMAGES_METHOD APP_IMAGE_TAG TARGET_SSH_PORT TARGET_SSH_USER TARGET_SSH_HOST; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    APP_ENV "$APP_ENV" \
+    IMAGES_METHOD "$IMAGES_METHOD" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG" \
+    TARGET_SSH_PORT "$TARGET_SSH_PORT" \
+    TARGET_SSH_USER "$TARGET_SSH_USER" \
+    TARGET_SSH_HOST "$TARGET_SSH_HOST"
 
 [[ "$IMAGES_METHOD" == "transfer" ]] \
     || { echo "STOP: выбран Вариант В (transfer), но IMAGES_METHOD='$IMAGES_METHOD'" >&2; exit 25; }
@@ -1642,7 +1841,7 @@ done
 APP_IMAGE="$(
     ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
         "${TARGET_SSH_USER}@${TARGET_SSH_HOST}" bash -s -- "$TARGET_DIR" "$APP_ENV" "$APP_IMAGE_TAG" <<'EOF'
-set -Eeuo pipefail
+set -euo pipefail
 cd "$1"
 APP_ENV="$2" APP_IMAGE_TAG="$3" ./scripts/cc.sh config --images \
     | awk -v tag=":${3}" 'length($0) >= length(tag) && substr($0, length($0)-length(tag)+1) == tag {print; exit}'
@@ -1675,7 +1874,7 @@ rsync -az -e "ssh -p $TARGET_SSH_PORT -o BatchMode=yes -o ConnectTimeout=10" \
 APP_IMAGE_ID="$(
     ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
         "${TARGET_SSH_USER}@${TARGET_SSH_HOST}" bash -s -- "$TARGET_DIR" "$APP_ENV" "$APP_IMAGE_TAG" "$APP_IMAGE" "$TGT_ARCHIVE" "$SRC_SHA256" <<'EOF'
-set -Eeuo pipefail
+set -euo pipefail
 TGT_DIR="$1"
 APP_ENV="$2"
 APP_IMAGE_TAG="$3"
@@ -1692,16 +1891,19 @@ rm -f "$TGT_ARCHIVE"
 
 cd "$TGT_DIR"
 APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh build cert-init
-APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh pull --policy missing
+APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh pull --ignore-buildable --policy missing
 if [[ "$APP_ENV" == "production" ]]; then
     APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh --profile tls pull --policy missing certbot
 fi
+
+CONFIG_ARGS=(config --images)
+[[ "$APP_ENV" == "production" ]] && CONFIG_ARGS=(--profile tls config --images)
 
 while IFS= read -r img; do
     [[ -z "$img" ]] && continue
     docker image inspect "$img" >/dev/null 2>&1 \
         || { echo "STOP: обязательный образ стека '$img' отсутствует в локальном Docker" >&2; exit 1; }
-done < <(APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh config --images)
+done < <(APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" ./scripts/cc.sh "${CONFIG_ARGS[@]}")
 
 docker image inspect --format '{{.Id}}' "$APP_IMAGE"
 EOF
@@ -1731,7 +1933,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 SOURCE_PROJECT_DIR="⚠️**<source.project_dir>**"
@@ -1743,11 +1945,30 @@ ITEM_TRANSFER="⚠️**<storage.items[id=...].transfer>**"
 SRC_REL_PATH="⚠️**<storage.items[id=...].source_relative_path>**"
 TGT_REL_PATH="⚠️**<storage.items[id=...].target_relative_path>**"
 
-for v in TARGET_DIR SOURCE_PROJECT_DIR TARGET_SSH_PORT TARGET_SSH_USER TARGET_SSH_HOST ITEM_ID ITEM_TRANSFER SRC_REL_PATH TGT_REL_PATH; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    SOURCE_PROJECT_DIR "$SOURCE_PROJECT_DIR" \
+    TARGET_SSH_PORT "$TARGET_SSH_PORT" \
+    TARGET_SSH_USER "$TARGET_SSH_USER" \
+    TARGET_SSH_HOST "$TARGET_SSH_HOST" \
+    ITEM_ID "$ITEM_ID" \
+    ITEM_TRANSFER "$ITEM_TRANSFER" \
+    SRC_REL_PATH "$SRC_REL_PATH" \
+    TGT_REL_PATH "$TGT_REL_PATH"
 
 case "$ITEM_TRANSFER" in
     true) ;;
@@ -1789,7 +2010,7 @@ fi
 
 ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
     "${TARGET_SSH_USER}@${TARGET_SSH_HOST}" bash -s -- "$TGT_FULL_PATH" "$ITEM_ID" <<'EOF'
-set -Eeuo pipefail
+set -euo pipefail
 TGT_PATH="$1"
 ITEM_ID="$2"
 
@@ -1846,21 +2067,37 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 *(При `migration.mode = initial` и `app_env = production`: убедитесь, что в Cloudflare настроены проксированные A-записи для `<CANONICAL_HOST>` и `www.<CANONICAL_HOST>`, а на время первичного выпуска сертификата Let's Encrypt режим SSL/TLS установлен в `Full` либо отключён HTTPS-редирект для `/.well-known/acme-challenge/*`, чтобы избежать ошибки 526 на самоподписанном `cert-init`; после успешного завершения `deploy.sh` переключите режим в `Full (Strict)`)*
 
 ```bash
-(
-set -Eeuo pipefail
+((
+set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-MIGRATION_MODE="⚠️**<migration.mode>**"
-APP_ENV="⚠️**<application.app_env>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
-IMAGES_METHOD="⚠️**<images.method>**"
-ENABLE_WORKER="⚠️**<application.enable_worker>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+MIGRATION_MODE="initial"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.0"
+IMAGES_METHOD="build"
+ENABLE_WORKER="0"
 
-for v in TARGET_DIR MIGRATION_MODE APP_ENV APP_IMAGE_TAG IMAGES_METHOD ENABLE_WORKER; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG" \
+    IMAGES_METHOD "$IMAGES_METHOD" \
+    ENABLE_WORKER "$ENABLE_WORKER"
 
 case "$MIGRATION_MODE" in
     initial|update) ;;
@@ -1970,18 +2207,32 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
 APP_IMAGE_TAG="⚠️**<images.app_tag>**"
 ENABLE_WORKER="⚠️**<application.enable_worker>**"
 
-for v in TARGET_DIR APP_ENV APP_IMAGE_TAG ENABLE_WORKER; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG" \
+    ENABLE_WORKER "$ENABLE_WORKER"
 
 case "$ENABLE_WORKER" in
     0|1) ;;
@@ -2059,17 +2310,30 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
 APP_IMAGE_TAG="⚠️**<images.app_tag>**"
 
-for v in TARGET_DIR APP_ENV APP_IMAGE_TAG; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG"
 
 [[ "$TARGET_DIR" == /* ]] \
     || { echo "STOP: TARGET_DIR должен быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
@@ -2225,7 +2489,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 MIGRATION_MODE="⚠️**<migration.mode>**"
@@ -2233,11 +2497,26 @@ APP_ENV="⚠️**<application.app_env>**"
 APP_IMAGE_TAG="⚠️**<images.app_tag>**"
 ENABLE_WORKER="⚠️**<application.enable_worker>**"
 
-for v in TARGET_DIR MIGRATION_MODE APP_ENV APP_IMAGE_TAG ENABLE_WORKER; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG" \
+    ENABLE_WORKER "$ENABLE_WORKER"
 
 case "$MIGRATION_MODE" in
     initial|update) ;;
@@ -2319,17 +2598,30 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 APP_ENV="⚠️**<application.app_env>**"
 APP_IMAGE_TAG="⚠️**<images.app_tag>**"
 
-for v in TARGET_DIR APP_ENV APP_IMAGE_TAG; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG"
 
 [[ "$TARGET_DIR" == /* ]] \
     || { echo "STOP: TARGET_DIR должен быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
@@ -2358,7 +2650,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ```bash
 (
-set -Eeuo pipefail
+set -euo pipefail
 
 TARGET_DIR="⚠️**<target.project_dir>**"
 ROLLBACK_DIR="⚠️**<journal.rollback_dir>**"
@@ -2366,11 +2658,26 @@ MIGRATION_MODE="⚠️**<migration.mode>**"
 APP_ENV="⚠️**<application.app_env>**"
 ENABLE_WORKER="⚠️**<application.enable_worker>**"
 
-for v in TARGET_DIR ROLLBACK_DIR MIGRATION_MODE APP_ENV ENABLE_WORKER; do
-    val="${!v}"
-    [[ -n "$val" && "$val" != *'⚠️'* && "$val" != *'<'* && "$val" != *'>'* && "$val" != *'['* && "$val" != *']'* && "$val" != *'**'* ]] \
-        || { echo "STOP: $v не подставлена: '$val'" >&2; exit 26; }
-done
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    ROLLBACK_DIR "$ROLLBACK_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV" \
+    ENABLE_WORKER "$ENABLE_WORKER"
 
 case "$MIGRATION_MODE" in
     update) ;;
