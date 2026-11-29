@@ -2328,6 +2328,161 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Условия остановки:** Неподставленные параметры или неготовый/отсутствующий контейнер `worker` при `ENABLE_WORKER=1`.
 
+### 7.4. Проверка и настройка регламентных задач (`cron`)
+
+**Место выполнения:** целевой сервер, Bash (требуются права `sudo` для `/etc/cron.d/fish-workshop-cf-ips`).
+
+*(Выполняется после шага `7.3` в обоих режимах `initial` и `update`: проверяет активность `cron`, тестирует `./scripts/backup_db.sh`, продление `certbot` + `./scripts/cc.sh reload-nginx` и `./scripts/update_cf_ips.sh` в очищенном окружении `env -i`, а затем устанавливает или актуализирует `APP_IMAGE_TAG` в пользовательском `crontab` и `/etc/cron.d/fish-workshop-cf-ips`.)*
+
+```bash
+(
+set -euo pipefail
+
+TARGET_DIR="⚠️**<target.project_dir>**"
+APP_ENV="⚠️**<application.app_env>**"
+APP_IMAGE_TAG="⚠️**<images.app_tag>**"
+MIGRATION_MODE="⚠️**<migration.mode>**"
+
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG"
+
+case "$MIGRATION_MODE" in
+    initial|update) ;;
+    *) echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2; exit 25 ;;
+esac
+
+case "$APP_ENV" in
+    development|staging|production) ;;
+    *) echo "STOP: APP_ENV='$APP_ENV', ожидается 'development', 'staging' или 'production'" >&2; exit 25 ;;
+esac
+
+[[ "$TARGET_DIR" == /* ]] \
+    || { echo "STOP: TARGET_DIR должен быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
+
+cd "$TARGET_DIR"
+
+# 1. Проверка системной службы cron и часового пояса хоста
+systemctl is-active --quiet cron \
+    || { echo "STOP 7.4: служба cron не активна (проверьте systemctl status cron)" >&2; exit 74; }
+echo "=== Часовой пояс хоста: $(date) ==="
+
+# 2. Проверка наличия и прав исполнения регламентных скриптов
+for job_script in scripts/cc.sh scripts/backup_db.sh scripts/update_cf_ips.sh; do
+    [[ -x "$job_script" ]] \
+        || { echo "STOP 7.4: скрипт '$job_script' отсутствует или не исполняемый" >&2; exit 74; }
+done
+
+CRON_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# 3. Контрольный запуск в очищенном окружении cron (env -i)
+echo "=== Проверка scripts/backup_db.sh ==="
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/backup_db.sh"
+[[ -n "$(find "${TARGET_DIR}/data/backups" -maxdepth 1 -type f -name '*.dump' -mmin -5 -size +0c -print -quit)" ]] \
+    || { echo "STOP 7.4: не найден свежий непустой дамп БД в ${TARGET_DIR}/data/backups" >&2; exit 74; }
+
+echo "=== Проверка продления TLS (--dry-run) и reload-nginx ==="
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/cc.sh" --profile tls run --rm certbot renew --dry-run
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/cc.sh" reload-nginx
+
+echo "=== Проверка scripts/update_cf_ips.sh (root) ==="
+sudo env -i PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/update_cf_ips.sh"
+
+# 4. Идемпотентная установка/обновление управляемого блока в пользовательском crontab
+EXISTING_CRON="$(crontab -l 2>/dev/null || true)"
+UPDATED_CRON="$(
+    EXISTING_CRON="$EXISTING_CRON" python3 - "$TARGET_DIR" "$APP_ENV" "$APP_IMAGE_TAG" "$CRON_PATH" <<'PY'
+import os
+import sys
+
+target_dir, app_env, app_tag, cron_path = sys.argv[1:5]
+begin = "# BEGIN fish_workshop_portal"
+end = "# END fish_workshop_portal"
+
+lines = os.environ.get("EXISTING_CRON", "").splitlines()
+kept = []
+inside = False
+for line in lines:
+    if line.strip() == begin:
+        inside = True
+        continue
+    if line.strip() == end:
+        inside = False
+        continue
+    if not inside:
+        kept.append(line)
+
+while kept and not kept[-1].strip():
+    kept.pop()
+
+block = [
+    begin,
+    f'15 3 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} {target_dir}/scripts/backup_db.sh 2>&1 | logger -t fish-backup',
+    f'20 4,16 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} /bin/bash -c \'cd "$1" && ./scripts/cc.sh --profile tls run --rm certbot renew --quiet && ./scripts/cc.sh reload-nginx\' _ {target_dir} 2>&1 | logger -t fish-tls-renew',
+    end,
+]
+
+if kept:
+    kept.append("")
+kept.extend(block)
+sys.stdout.write("\n".join(kept) + "\n")
+PY
+)"
+printf '%s\n' "$UPDATED_CRON" | crontab -
+
+# 5. Идемпотентная установка/обновление системного root-cron для Cloudflare IP (имя без точек!)
+CF_CRON_FILE="/etc/cron.d/fish-workshop-cf-ips"
+sudo tee "$CF_CRON_FILE" >/dev/null <<EOF
+SHELL=/bin/bash
+PATH=${CRON_PATH}
+APP_ENV=${APP_ENV}
+APP_IMAGE_TAG=${APP_IMAGE_TAG}
+
+# Ежедневное обновление диапазонов Cloudflare (ipset + nginx) в 03:35 по времени хоста
+35 3 * * * root ${TARGET_DIR}/scripts/update_cf_ips.sh 2>&1 | logger -t fish-cf-ips
+EOF
+sudo chown root:root "$CF_CRON_FILE"
+sudo chmod 644 "$CF_CRON_FILE"
+
+echo "=== Пользовательский crontab ($(id -un)) ==="
+crontab -l
+echo "=== Системный cron (${CF_CRON_FILE}) ==="
+cat "$CF_CRON_FILE"
+
+STEP=7.4
+DATE_UTC="$(date -u +%FT%T)"
+NOTE="Регламентные задачи (бэкап БД, TLS renew, CF IP) проверены и настроены в cron"
+OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok; cf_cron=ok"
+printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
+)
+```
+
+**Ожидаемый результат:** Служба `cron` активна; контрольные прогоны бэкапа БД, `--dry-run` продления TLS с `reload-nginx` и `update_cf_ips.sh` завершились без ошибок; в пользовательском `crontab` и `/etc/cron.d/fish-workshop-cf-ips` прописан актуальный `APP_IMAGE_TAG`; в журнале зафиксирована строка шага `7.4`.
+
 ## 8. Подтверждение или отказ релиза
 
 *(Раздел применяется только при `migration.mode = update` после проверок Раздела 7. При `migration.mode = initial` процедура отката не применяется: при обнаружении проблемы устраняется её причина и повторно выполняется соответствующий шаг развёртывания.)*

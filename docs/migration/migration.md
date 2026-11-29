@@ -815,7 +815,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-MIGRATION_MODE="⚠️**<migration.mode>**"
+MIGRATION_MODE="update"
 
 [[ -n "$MIGRATION_MODE" && "$MIGRATION_MODE" != *'⚠️'* && "$MIGRATION_MODE" != *'<'* && "$MIGRATION_MODE" != *'>'* && "$MIGRATION_MODE" != *'['* && "$MIGRATION_MODE" != *']'* && "$MIGRATION_MODE" != *'**'* ]] \
     || { echo "STOP: MIGRATION_MODE не подставлена: '$MIGRATION_MODE'" >&2; exit 26; }
@@ -859,9 +859,9 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-ROLLBACK_DIR="⚠️**<journal.rollback_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
+APP_ENV="production"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -956,9 +956,9 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-ROLLBACK_DIR="⚠️**<journal.rollback_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
+APP_ENV="production"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1035,7 +1035,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
-MIGRATION_MODE="initial"
+MIGRATION_MODE="update"
 CODE_DELIVERY_METHOD="remote_git"
 
 check_vars() {
@@ -1142,7 +1142,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
-CODE_REF="0.1.0"
+CODE_REF="0.1.1"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1425,9 +1425,14 @@ if [ "$MIGRATION_MODE" != "initial" ]; then
     exit 25
 fi
 
+case "$APP_ENV" in
+    development|staging|production) ;;
+    *) echo "STOP: APP_ENV='$APP_ENV', ожидается 'development', 'staging' или 'production'" >&2; exit 25 ;;
+esac
+
 cd "$SOURCE_PROJECT_DIR"
-if [ ! -f ".env" ] && [ ! -f ".env.${APP_ENV}" ]; then
-    echo "STOP: на исходном сервере отсутствуют .env и .env.${APP_ENV}" >&2
+if [ ! -f ".env" ] || [ ! -f ".env.${APP_ENV}" ]; then
+    echo "STOP: на исходном сервере требуются оба файла: .env и .env.${APP_ENV} (ADR-011)" >&2
     exit 1
 fi
 
@@ -1443,8 +1448,8 @@ ssh -p "$TARGET_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 \
 set -euo pipefail
 cd "$1"
 APP_ENV="$2"
-[[ -f ".env.${APP_ENV}" || -f ".env" ]] \
-    || { echo "STOP: на целевой сервер не доставлен ни .env.${APP_ENV}, ни .env" >&2; exit 1; }
+[[ -f ".env" && -f ".env.${APP_ENV}" ]] \
+    || { echo "STOP: на целевой сервер должны быть доставлены оба файла: .env и .env.${APP_ENV} (ADR-011)" >&2; exit 1; }
 shopt -s nullglob
 for f in .env .env.*; do
     [[ "$f" == ".env.example" ]] && continue
@@ -1469,9 +1474,9 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-MIGRATION_MODE="⚠️**<migration.mode>**"
-APP_ENV="⚠️**<application.app_env>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+MIGRATION_MODE="update"
+APP_ENV="production"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1495,9 +1500,14 @@ check_vars \
 [[ "$MIGRATION_MODE" == "update" ]] \
     || { echo "STOP: выбран шаг 4.3.1.Б (update), но MIGRATION_MODE='$MIGRATION_MODE'" >&2; exit 25; }
 
+case "$APP_ENV" in
+    development|staging|production) ;;
+    *) echo "STOP: APP_ENV='$APP_ENV', ожидается 'development', 'staging' или 'production'" >&2; exit 25 ;;
+esac
+
 cd "$TARGET_DIR"
-[[ -f ".env.${APP_ENV}" || -f ".env" ]] \
-    || { echo "STOP: на целевом сервере отсутствуют .env.${APP_ENV} и .env при mode=update" >&2; exit 1; }
+[[ -f ".env" && -f ".env.${APP_ENV}" ]] \
+    || { echo "STOP: на целевом сервере должны существовать оба файла: .env и .env.${APP_ENV} при mode=update (ADR-011)" >&2; exit 1; }
 
 shopt -s nullglob
 for f in .env .env.*; do
@@ -1557,7 +1567,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
-MIGRATION_MODE="initial"
+MIGRATION_MODE="update"
 APP_ENV="production"
 
 FORCE_HTPASSWD="${FORCE_HTPASSWD:-0}"
@@ -1739,7 +1749,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
 IMAGES_METHOD="build"
-APP_IMAGE_TAG="0.1.0"
+APP_IMAGE_TAG="0.1.1"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2064,16 +2074,16 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Место выполнения:** целевой сервер, Bash.
 
-*(При `migration.mode = initial` и `app_env = production`: убедитесь, что в Cloudflare настроены проксированные A-записи для `<CANONICAL_HOST>` и `www.<CANONICAL_HOST>`, а на время первичного выпуска сертификата Let's Encrypt режим SSL/TLS установлен в `Full` либо отключён HTTPS-редирект для `/.well-known/acme-challenge/*`, чтобы избежать ошибки 526 на самоподписанном `cert-init`; после успешного завершения `deploy.sh` переключите режим в `Full (Strict)`)*
+*(Рекомендуется выполнять внутри `tmux`, чтобы обрыв SSH не прервал деплой. При `migration.mode = initial` и `app_env = production`: убедитесь, что в Cloudflare настроены проксированные A-записи для `<CANONICAL_HOST>` и `www.<CANONICAL_HOST>`, а на время первичного выпуска сертификата Let's Encrypt режим SSL/TLS установлен в `Full` либо отключён HTTPS-редирект для `/.well-known/acme-challenge/*`, чтобы избежать ошибки 526 на самоподписанном `cert-init`; после успешного завершения `deploy.sh` переключите режим в `Full (Strict)`.)*
 
 ```bash
-((
+(
 set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
-MIGRATION_MODE="initial"
+MIGRATION_MODE="update"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.0"
+APP_IMAGE_TAG="0.1.1"
 IMAGES_METHOD="build"
 ENABLE_WORKER="0"
 
@@ -2102,6 +2112,11 @@ check_vars \
 case "$MIGRATION_MODE" in
     initial|update) ;;
     *) echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2; exit 25 ;;
+esac
+
+case "$APP_ENV" in
+    development|staging|production) ;;
+    *) echo "STOP: APP_ENV='$APP_ENV', ожидается 'development', 'staging' или 'production'" >&2; exit 25 ;;
 esac
 
 case "$IMAGES_METHOD" in
@@ -2176,14 +2191,18 @@ if [[ "$NGINX_WAS_RUNNING" -eq 1 && -n "$HOST_NGINX_HASH" ]]; then
         "${clean_env_cmd[@]}" APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
             ./scripts/cc.sh up -d --no-deps --force-recreate nginx
 
+        nginx_ready=0
         for _ in $(seq 1 60); do
             NGINX_CID="$("${clean_env_cmd[@]}" APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
                 ./scripts/cc.sh ps -q nginx | head -n 1)"
             if [[ -n "$NGINX_CID" ]] && [[ "$(docker inspect --format '{{.State.Health.Status}}' "$NGINX_CID" 2>/dev/null || true)" == "healthy" ]]; then
+                nginx_ready=1
                 break
             fi
             sleep 2
         done
+        [[ "$nginx_ready" -eq 1 ]] \
+            || { echo "STOP: контейнер nginx не перешёл в статус healthy после пересоздания" >&2; exit 
     fi
 fi
 
@@ -2209,10 +2228,10 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
-ENABLE_WORKER="⚠️**<application.enable_worker>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.1"
+ENABLE_WORKER="0"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2312,9 +2331,9 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.1"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2481,21 +2500,21 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Условия остановки:** Неподставленные параметры, отсутствие `.env.<APP_ENV>`, транспортная ошибка или код отличного от `200` внутри `web` по `/healthz/`, либо несоответствие ожидаемым HTTP-кодам на периметре `nginx`.
 
-### 7.3. Ввод в эксплуатацию `worker`, проверка `cron` и фиксация тега релиза
+### 7.3. Ввод в эксплуатацию `worker` и фиксация тега релиза
 
 **Место выполнения:** целевой сервер, Bash.
 
-*(Выполняется после успешного прохождения шагов `7.1` и `7.2`. При `migration.mode = initial` проверьте/настройте регламентные задачи в `cron` на хосте: `./scripts/backup_db.sh`, `./scripts/update_cf_ips.sh` (по `ADR-010`) и продление сертификатов `certbot` + `./scripts/cc.sh reload-nginx` (из `docker-compose.yml`))*
+(Выполняется после успешного прохождения шагов `7.1` и `7.2`. Проверка и настройка регламентных задач `cron` выполняются на шаге `7.4`.)*
 
 ```bash
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-MIGRATION_MODE="⚠️**<migration.mode>**"
-APP_ENV="⚠️**<application.app_env>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
-ENABLE_WORKER="⚠️**<application.enable_worker>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.1"
+ENABLE_WORKER="0"
+MIGRATION_MODE="update"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2556,24 +2575,6 @@ else
     worker_status="disabled"
 fi
 
-for job_script in scripts/backup_db.sh scripts/update_cf_ips.sh; do
-    if [[ ! -f "$job_script" ]]; then
-        if [[ "$MIGRATION_MODE" == "initial" ]]; then
-            echo "WARN 7.3: скрипт регламентной задачи '$job_script' отсутствует в репозитории (проверьте перед настройкой cron)" >&2
-        fi
-    fi
-done
-
-echo "=== Текущий crontab ($(id -un)) ==="
-crontab -l 2>/dev/null || echo "(crontab пуст)"
-
-if [[ "$MIGRATION_MODE" == "initial" ]]; then
-    echo "Рекомендуемые регламентные задачи на хосте (ADR-009, ADR-010, docker-compose.yml):"
-    echo "  - Бэкап БД: ${TARGET_DIR}/scripts/backup_db.sh"
-    echo "  - Обновление IP Cloudflare: ${TARGET_DIR}/scripts/update_cf_ips.sh"
-    echo "  - Продление TLS: cd ${TARGET_DIR} && ./scripts/cc.sh --profile tls run --rm certbot renew --quiet && ./scripts/cc.sh reload-nginx"
-fi
-
 STEP=7.3
 DATE_UTC="$(date -u +%FT%T)"
 NOTE="Релиз введён в эксплуатацию, тег зафиксирован как точка отката"
@@ -2582,9 +2583,164 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** Состояние `worker` проверено согласно `ENABLE_WORKER`; выведен текущий `crontab` (при `initial` — памятка по регламентным задачам); в журнале зафиксирован активный `APP_IMAGE_TAG` для последующих обновлений и откатов.
+**Ожидаемый результат:** Состояние `worker` проверено согласно `ENABLE_WORKER`; в журнале зафиксирован активный `APP_IMAGE_TAG` для последующих обновлений и откатов.
 
 **Условия остановки:** Неподставленные параметры или неготовый/отсутствующий контейнер `worker` при `ENABLE_WORKER=1`.
+
+### 7.4. Проверка и настройка регламентных задач (`cron`)
+
+**Место выполнения:** целевой сервер, Bash (требуются права `sudo` для `/etc/cron.d/fish-workshop-cf-ips`).
+
+*(Выполняется после шага `7.3` в обоих режимах `initial` и `update`: проверяет активность `cron`, тестирует `./scripts/backup_db.sh`, продление `certbot` + `./scripts/cc.sh reload-nginx` и `./scripts/update_cf_ips.sh` в очищенном окружении `env -i`, а затем устанавливает или актуализирует `APP_IMAGE_TAG` в пользовательском `crontab` и `/etc/cron.d/fish-workshop-cf-ips`.)*
+
+```bash
+(
+set -euo pipefail
+
+TARGET_DIR="⚠️**<target.project_dir>**"
+APP_ENV="⚠️**<application.app_env>**"
+APP_IMAGE_TAG="⚠️**<images.app_tag>**"
+MIGRATION_MODE="⚠️**<migration.mode>**"
+
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV" \
+    APP_IMAGE_TAG "$APP_IMAGE_TAG"
+
+case "$MIGRATION_MODE" in
+    initial|update) ;;
+    *) echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2; exit 25 ;;
+esac
+
+case "$APP_ENV" in
+    development|staging|production) ;;
+    *) echo "STOP: APP_ENV='$APP_ENV', ожидается 'development', 'staging' или 'production'" >&2; exit 25 ;;
+esac
+
+[[ "$TARGET_DIR" == /* ]] \
+    || { echo "STOP: TARGET_DIR должен быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
+
+cd "$TARGET_DIR"
+
+# 1. Проверка системной службы cron и часового пояса хоста
+systemctl is-active --quiet cron \
+    || { echo "STOP 7.4: служба cron не активна (проверьте systemctl status cron)" >&2; exit 74; }
+echo "=== Часовой пояс хоста: $(date) ==="
+
+# 2. Проверка наличия и прав исполнения регламентных скриптов
+for job_script in scripts/cc.sh scripts/backup_db.sh scripts/update_cf_ips.sh; do
+    [[ -x "$job_script" ]] \
+        || { echo "STOP 7.4: скрипт '$job_script' отсутствует или не исполняемый" >&2; exit 74; }
+done
+
+CRON_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# 3. Контрольный запуск в очищенном окружении cron (env -i)
+echo "=== Проверка scripts/backup_db.sh ==="
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/backup_db.sh"
+[[ -n "$(find "${TARGET_DIR}/data/backups" -maxdepth 1 -type f -name '*.dump' -mmin -5 -size +0c -print -quit)" ]] \
+    || { echo "STOP 7.4: не найден свежий непустой дамп БД в ${TARGET_DIR}/data/backups" >&2; exit 74; }
+
+echo "=== Проверка продления TLS (--dry-run) и reload-nginx ==="
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/cc.sh" --profile tls run --rm certbot renew --dry-run
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/cc.sh" reload-nginx
+
+echo "=== Проверка scripts/update_cf_ips.sh (root) ==="
+sudo env -i PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/update_cf_ips.sh"
+
+# 4. Идемпотентная установка/обновление управляемого блока в пользовательском crontab
+EXISTING_CRON="$(crontab -l 2>/dev/null || true)"
+UPDATED_CRON="$(
+    EXISTING_CRON="$EXISTING_CRON" python3 - "$TARGET_DIR" "$APP_ENV" "$APP_IMAGE_TAG" "$CRON_PATH" <<'PY'
+import os
+import sys
+
+target_dir, app_env, app_tag, cron_path = sys.argv[1:5]
+begin = "# BEGIN fish_workshop_portal"
+end = "# END fish_workshop_portal"
+
+lines = os.environ.get("EXISTING_CRON", "").splitlines()
+kept = []
+inside = False
+for line in lines:
+    if line.strip() == begin:
+        inside = True
+        continue
+    if line.strip() == end:
+        inside = False
+        continue
+    if not inside:
+        kept.append(line)
+
+while kept and not kept[-1].strip():
+    kept.pop()
+
+block = [
+    begin,
+    f'15 3 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} {target_dir}/scripts/backup_db.sh 2>&1 | logger -t fish-backup',
+    f'20 4,16 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} /bin/bash -c \'cd "$1" && ./scripts/cc.sh --profile tls run --rm certbot renew --quiet && ./scripts/cc.sh reload-nginx\' _ {target_dir} 2>&1 | logger -t fish-tls-renew',
+    end,
+]
+
+if kept:
+    kept.append("")
+kept.extend(block)
+sys.stdout.write("\n".join(kept) + "\n")
+PY
+)"
+printf '%s\n' "$UPDATED_CRON" | crontab -
+
+# 5. Идемпотентная установка/обновление системного root-cron для Cloudflare IP (имя без точек!)
+CF_CRON_FILE="/etc/cron.d/fish-workshop-cf-ips"
+sudo tee "$CF_CRON_FILE" >/dev/null <<EOF
+SHELL=/bin/bash
+PATH=${CRON_PATH}
+APP_ENV=${APP_ENV}
+APP_IMAGE_TAG=${APP_IMAGE_TAG}
+
+# Ежедневное обновление диапазонов Cloudflare (ipset + nginx) в 03:35 по времени хоста
+35 3 * * * root ${TARGET_DIR}/scripts/update_cf_ips.sh 2>&1 | logger -t fish-cf-ips
+EOF
+sudo chown root:root "$CF_CRON_FILE"
+sudo chmod 644 "$CF_CRON_FILE"
+
+echo "=== Пользовательский crontab ($(id -un)) ==="
+crontab -l
+echo "=== Системный cron (${CF_CRON_FILE}) ==="
+cat "$CF_CRON_FILE"
+
+STEP=7.4
+DATE_UTC="$(date -u +%FT%T)"
+NOTE="Регламентные задачи (бэкап БД, TLS renew, CF IP) проверены и настроены в cron"
+OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok; cf_cron=ok"
+printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
+)
+```
+
+**Ожидаемый результат:** Служба `cron` активна; контрольные прогоны бэкапа БД, `--dry-run` продления TLS с `reload-nginx` и `update_cf_ips.sh` завершились без ошибок; в пользовательском `crontab` и `/etc/cron.d/fish-workshop-cf-ips` прописан актуальный `APP_IMAGE_TAG`; в журнале зафиксирована строка шага `7.4`.
 
 ## 8. Подтверждение или отказ релиза
 

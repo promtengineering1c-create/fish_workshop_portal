@@ -119,16 +119,19 @@ EOF
 ipset list -n "${IPSET_NAME}" >/dev/null 2>&1 \
   || die "ipset '${IPSET_NAME}' does not exist; firewall not initialized (ADR-010)"
 
-ipset list "${IPSET_NAME}" | python3 - "${ACTIVE_V4}" "${NEW_V4}" "${INTERSECT_V4}" <<'EOF'
+IPSET_RAW="${TMP_DIR}/ipset_raw.txt"
+ipset list "${IPSET_NAME}" > "${IPSET_RAW}"
+
+python3 - "${IPSET_RAW}" "${ACTIVE_V4}" "${NEW_V4}" "${INTERSECT_V4}" <<'EOF'
 import ipaddress
 import sys
 from pathlib import Path
 
-active_out, new_in, intersect_out = map(Path, sys.argv[1:4])
+ipset_in, active_out, new_in, intersect_out = map(Path, sys.argv[1:5])
 
 active: set[str] = set()
 in_members = False
-for raw in sys.stdin:
+for raw in ipset_in.read_text(encoding="utf-8").splitlines():
     line = raw.strip()
     if line == "Members:":
         in_members = True
