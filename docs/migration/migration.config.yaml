@@ -160,5 +160,5 @@ images:
 
   # [MUST] Тег образа приложения.
   # Имя образа резолвится из docker-compose.yml по суффиксу :<app_tag>.
-  app_tag: 0.1.0
+  app_tag: 0.1.3
 

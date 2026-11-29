@@ -1142,7 +1142,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
-CODE_REF="0.1.1"
+CODE_REF="0.1.2"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1749,7 +1749,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
 IMAGES_METHOD="build"
-APP_IMAGE_TAG="0.1.1"
+APP_IMAGE_TAG="0.1.2"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2083,7 +2083,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 MIGRATION_MODE="update"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.1"
+APP_IMAGE_TAG="0.1.2"
 IMAGES_METHOD="build"
 ENABLE_WORKER="0"
 
@@ -2202,7 +2202,7 @@ if [[ "$NGINX_WAS_RUNNING" -eq 1 && -n "$HOST_NGINX_HASH" ]]; then
             sleep 2
         done
         [[ "$nginx_ready" -eq 1 ]] \
-            || { echo "STOP: контейнер nginx не перешёл в статус healthy после пересоздания" >&2; exit 
+            || { echo "STOP: контейнер nginx не перешёл в статус healthy после пересоздания" >&2; exit 1; } 
     fi
 fi
 
@@ -2230,7 +2230,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.1"
+APP_IMAGE_TAG="0.1.2"
 ENABLE_WORKER="0"
 
 check_vars() {
@@ -2333,7 +2333,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.1"
+APP_IMAGE_TAG="0.1.2"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2512,7 +2512,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.1"
+APP_IMAGE_TAG="0.1.2"
 ENABLE_WORKER="0"
 MIGRATION_MODE="update"
 
@@ -2597,10 +2597,10 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
-MIGRATION_MODE="⚠️**<migration.mode>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.2"
+MIGRATION_MODE="update"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2756,9 +2756,9 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 (
 set -euo pipefail
 
-TARGET_DIR="⚠️**<target.project_dir>**"
-APP_ENV="⚠️**<application.app_env>**"
-APP_IMAGE_TAG="⚠️**<images.app_tag>**"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.2"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do

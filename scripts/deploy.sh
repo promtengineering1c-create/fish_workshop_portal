@@ -243,22 +243,36 @@ issue_le_cert() {
       fi
     '
 
-  log "publishing certificate atomically into data/ssl"
+  local rc=0
   "${COMPOSE[@]}" --profile tls run --rm \
     -e CANONICAL_HOST="$CANONICAL_HOST" \
     --entrypoint sh certbot -c '
       set -eu
-      cp -L "/etc/letsencrypt/live/${CANONICAL_HOST}/fullchain.pem" /ssl-out/fullchain.pem.tmp
-      cp -L "/etc/letsencrypt/live/${CANONICAL_HOST}/privkey.pem"   /ssl-out/privkey.pem.tmp
+      src_full="/etc/letsencrypt/live/${CANONICAL_HOST}/fullchain.pem"
+      src_key="/etc/letsencrypt/live/${CANONICAL_HOST}/privkey.pem"
+      if [ -f /ssl-out/fullchain.pem ] && [ -f /ssl-out/privkey.pem ] \
+         && cmp -s "$src_full" /ssl-out/fullchain.pem \
+         && cmp -s "$src_key"  /ssl-out/privkey.pem; then
+        exit 0
+      fi
+      cp -L "$src_full" /ssl-out/fullchain.pem.tmp
+      cp -L "$src_key"  /ssl-out/privkey.pem.tmp
       chmod 0644 /ssl-out/fullchain.pem.tmp
       chmod 0600 /ssl-out/privkey.pem.tmp
       mv -f /ssl-out/fullchain.pem.tmp /ssl-out/fullchain.pem
       mv -f /ssl-out/privkey.pem.tmp   /ssl-out/privkey.pem
-    '
+      exit 10
+    ' || rc=$?
 
-  log "reloading nginx with published certificate"
-  "${COMPOSE[@]}" exec -T nginx nginx -t
-  "${COMPOSE[@]}" exec -T nginx nginx -s reload
+  if [[ "$rc" -eq 10 ]]; then
+    log "published updated certificate into data/ssl; reloading nginx"
+    "${COMPOSE[@]}" exec -T nginx nginx -t
+    "${COMPOSE[@]}" exec -T nginx nginx -s reload
+  elif [[ "$rc" -ne 0 ]]; then
+    die "publishing certificate failed (rc=$rc)"
+  else
+    log "data/ssl already matches live LE certificate; skipping publish and reload"
+  fi
 }
 
 smoke_test() {
@@ -284,8 +298,23 @@ smoke_test() {
   [[ "$code" == "401" ]] || die "/admin/ returned $code (expected 401)"
 
   log "smoke: canonical / reachable"
-  code="$(curl -ksS --resolve "${CANONICAL_HOST}:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
-    "https://${CANONICAL_HOST}/" || true)"
+  local attempt=0 max_attempts=8
+  code=""
+  while (( attempt < max_attempts )); do
+    attempt=$((attempt  1))
+    code="$(curl -ksS --connect-timeout 5 --max-time 10 \
+      --resolve "${CANONICAL_HOST}:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
+      "https://${CANONICAL_HOST}/" || true)"
+    if [[ "$code" =~ ^(200|301|302)$ ]]; then
+      break
+    fi
+    if [[ "$code" =~ ^(000|502|503|504)$ && "$attempt" -lt "$max_attempts" ]]; then
+      log "smoke: canonical / returned $code (attempt ${attempt}/${max_attempts}; waiting for upstream DNS refresh)"
+      sleep 2
+      continue
+    fi
+    break
+  done
   [[ "$code" =~ ^(200|301|302)$ ]] || die "canonical / returned $code"
 
   log "smoke OK"
