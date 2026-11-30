@@ -103,7 +103,6 @@ case "${SUBCMD}" in
     for f in \
       nginx/nginx.conf \
       data/nginx-dynamic/.htpasswd \
-      data/nginx-dynamic/cloudflare-ips.conf \
       certbot/cli.ini \
       scripts/certbot_deploy_hook.sh
     do

@@ -65,7 +65,6 @@ preflight() {
   [[ -f nginx/nginx.conf ]] || die "nginx/nginx.conf missing"
   [[ -d data/nginx-dynamic ]] || die "data/nginx-dynamic directory missing"
   [[ -f data/nginx-dynamic/.htpasswd ]] || die "data/nginx-dynamic/.htpasswd must be a regular file"
-  [[ -f data/nginx-dynamic/cloudflare-ips.conf ]] || die "data/nginx-dynamic/cloudflare-ips.conf missing"
   [[ -d data/ssl ]] || die "data/ssl directory missing"
   docker info >/dev/null 2>&1 || die "docker daemon unreachable"
   docker compose version >/dev/null 2>&1 || die "docker compose plugin missing"

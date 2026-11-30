@@ -7,7 +7,6 @@
 #   - Migrations follow Expand/Contract: rollback of web/worker does NOT roll back schema.
 #   - web rolled out start-first (docker-rollout); fallback `up -d` accepted with 5-15s window.
 #   - worker controlled via ENABLE_WORKER=1 (enabled from Stage 7 when cli/run_worker is active).
-#   - Ingress firewall (DOCKER-USER, CF-only) MUST be verified in production before nginx publishes 80/443.
 #   - LE certificate issuance (canonical + www) runs only in production; publication into data/ssl is atomic.
 set -Eeuo pipefail
 
@@ -36,7 +35,6 @@ _CLI_ENABLE_WORKER="${ENABLE_WORKER:-}"
 _CLI_BUILD_LOCAL="${BUILD_LOCAL:-}"
 _CLI_CANONICAL_HOST="${CANONICAL_HOST:-}"
 _CLI_LE_EMAIL="${LE_EMAIL:-}"
-_CLI_REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
 
 # Shell-compatible files only (KEY=VALUE, no multiline), same contract as config/env.py.
 if [[ -f .env ]]; then
@@ -63,7 +61,6 @@ fi
 [[ -n "$_CLI_BUILD_LOCAL" ]] && BUILD_LOCAL="$_CLI_BUILD_LOCAL"
 [[ -n "$_CLI_CANONICAL_HOST" ]] && CANONICAL_HOST="$_CLI_CANONICAL_HOST"
 [[ -n "$_CLI_LE_EMAIL" ]] && LE_EMAIL="$_CLI_LE_EMAIL"
-[[ -n "$_CLI_REQUIRE_FIREWALL" ]] && REQUIRE_FIREWALL="$_CLI_REQUIRE_FIREWALL"
 
 CANONICAL_HOST="${CANONICAL_HOST:-uralsfish.ru}"
 ENABLE_WORKER="${ENABLE_WORKER:-0}"
@@ -71,39 +68,6 @@ export APP_ENV="${APP_ENV:-}"
 export APP_IMAGE_TAG="${APP_IMAGE_TAG:-}"
 
 # ---------- preflight ----------
-verify_firewall() {
-  local iptables_bin=""
-  if command -v iptables >/dev/null 2>&1; then
-    iptables_bin="$(command -v iptables)"
-  elif [[ -x /usr/sbin/iptables ]]; then
-    iptables_bin="/usr/sbin/iptables"
-  elif [[ -x /sbin/iptables ]]; then
-    iptables_bin="/sbin/iptables"
-  else
-    die "iptables unavailable; cannot verify DOCKER-USER ingress firewall (ADR-010)"
-  fi
-
-  local -a ipt_cmd=("$iptables_bin")
-  if [[ "${EUID}" -ne 0 ]]; then
-    command -v sudo >/dev/null 2>&1 \
-      || die "root privileges or sudo required to inspect iptables DOCKER-USER (ADR-010)"
-    ipt_cmd=(sudo -n "$iptables_bin")
-  fi
-
-  local rules
-  if ! rules="$("${ipt_cmd[@]}" -S DOCKER-USER 2>&1)"; then
-    if [[ "$rules" == *"password is required"* || "$rules" == *"Permission denied"* || "$rules" == *"Operation not permitted"* ]]; then
-      die "cannot inspect DOCKER-USER without root/NOPASSWD sudo: $rules"
-    fi
-    die "iptables chain DOCKER-USER missing; ingress firewall (ADR-010) not applied"
-  fi
-
-  local duser_count
-  duser_count="$(printf '%s\n' "$rules" | grep -cE '^-A ' || true)"
-  [[ "$duser_count" -ge 1 ]] \
-    || die "DOCKER-USER is empty; origin reachable in bypass of Cloudflare (ADR-010)"
-}
-
 preflight() {
   [[ -n "${APP_ENV:-}" ]] || die "APP_ENV is required"
   [[ -n "${APP_IMAGE_TAG:-}" ]] || die "APP_IMAGE_TAG is required (git SHA or semver)"
@@ -122,20 +86,9 @@ preflight() {
     die "DB credentials or POSTGRES_* leaked into .env.${APP_ENV}; keep them only in base .env (ADR-011)"
   fi
 
-  # ADR-010: bootstrap runtime directory and seed cloudflare-ips.conf if absent.
+  # ADR-010: runtime directory for dynamic nginx files (.htpasswd).
   mkdir -p data/nginx-dynamic
-  if [[ ! -f data/nginx-dynamic/cloudflare-ips.conf ]]; then
-    [[ -f nginx/cloudflare-ips.conf ]] \
-      || die "data/nginx-dynamic/cloudflare-ips.conf missing and nginx/cloudflare-ips.conf not found"
-    install -m 0644 nginx/cloudflare-ips.conf data/nginx-dynamic/cloudflare-ips.conf
-  fi
-
   [[ -f data/nginx-dynamic/.htpasswd ]] || die "data/nginx-dynamic/.htpasswd must be a regular file"
-
-  local cf_count
-  cf_count="$(grep -cE '^[[:space:]]*set_real_ip_from[[:space:]]' data/nginx-dynamic/cloudflare-ips.conf || true)"
-  [[ "$cf_count" -ge 15 ]] \
-    || die "cloudflare-ips.conf has $cf_count set_real_ip_from entries (< ADR-010 floor of 15)"
 
   [[ -d data/ssl ]] || die "data/ssl directory missing (cert-init bind mount)"
 
@@ -147,17 +100,6 @@ preflight() {
 
   docker volume inspect pgdata >/dev/null 2>&1 \
     || die "external volume pgdata missing; create once: docker volume create pgdata"
-
-  # ADR-010: DOCKER-USER invariant is mandatory in production (or when REQUIRE_FIREWALL=1).
-  local require_fw="${REQUIRE_FIREWALL:-}"
-  if [[ -z "$require_fw" ]]; then
-    [[ "$APP_ENV" == "production" ]] && require_fw="1" || require_fw="0"
-  fi
-  if [[ "$require_fw" == "1" ]]; then
-    verify_firewall
-  else
-    log "skipping DOCKER-USER check (APP_ENV=$APP_ENV, REQUIRE_FIREWALL=$require_fw)"
-  fi
 
   log "preflight OK (APP_ENV=$APP_ENV, APP_IMAGE_TAG=$APP_IMAGE_TAG, ENABLE_WORKER=$ENABLE_WORKER)"
 }
@@ -301,7 +243,7 @@ smoke_test() {
   local attempt=0 max_attempts=8
   code=""
   while (( attempt < max_attempts )); do
-    attempt=$((attempt  1))
+    attempt=$((attempt + 1))
     code="$(curl -ksS --connect-timeout 5 --max-time 10 \
       --resolve "${CANONICAL_HOST}:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
       "https://${CANONICAL_HOST}/" || true)"

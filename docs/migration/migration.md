@@ -185,8 +185,6 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
     APP_ENV="production"
     CODE_DELIVERY_METHOD="remote_git"
 
-    REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
-
     check_vars() {
         while [ "$#" -ge 2 ]; do
             v="$1"
@@ -285,49 +283,17 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
         fi
     fi
 
-    if [[ -z "$REQUIRE_FIREWALL" ]]; then
-        [[ "$APP_ENV" == "production" ]] && REQUIRE_FIREWALL="1" || REQUIRE_FIREWALL="0"
-    fi
-
-    find_bin() {
-        local name="$1"
-        if command -v "$name" >/dev/null 2>&1; then
-            command -v "$name"
-        elif [[ -x "/usr/sbin/$name" ]]; then
-            printf '/usr/sbin/%s\n' "$name"
-        elif [[ -x "/sbin/$name" ]]; then
-            printf '/sbin/%s\n' "$name"
-        else
-            return 1
-        fi
-    }
-
-    FW_TOOLS_STATUS="skipped"
-    if [[ "$REQUIRE_FIREWALL" == "1" ]]; then
-        find_bin iptables >/dev/null 2>&1 || { echo "STOP: утилита iptables не найдена (ADR-010)" >&2; exit 1; }
-        IPSET_BIN="$(find_bin ipset)" || { echo "STOP: утилита ipset не установлена (sudo apt-get update && sudo apt-get install -y ipset)" >&2; exit 1; }
-
-        IPSET_CMD=("$IPSET_BIN")
-        if [[ "${EUID}" -ne 0 ]]; then
-            IPSET_CMD=(sudo -n "$IPSET_BIN")
-        fi
-        IPSET_RAW="$("${IPSET_CMD[@]}" -v 2>&1)" \
-            || { echo "STOP: '${IPSET_CMD[*]} -v' завершилась с ошибкой: $IPSET_RAW" >&2; exit 1; }
-        IPSET_VER="$(printf '%s\n' "$IPSET_RAW" | sed -n '1p' | tr -d '\r')"
-        FW_TOOLS_STATUS="ok(${IPSET_VER})"
-    fi
-
     STEP=2.6
     DATE_UTC="$(date -u +%FT%T)"
     NOTE="ПО, инструментарий и права целевого сервера проверены"
-    OUTPUT="docker=${DOCKER_VER}; compose=${COMPOSE_SHORT}; rollout=${ROLLOUT_STATUS}; base=ok; htpasswd=${HTPASSWD_STATUS}; chgrp=${CHGRP_STATUS}; fw=${FW_TOOLS_STATUS}"
+    OUTPUT="docker=${DOCKER_VER}; compose=${COMPOSE_SHORT}; rollout=${ROLLOUT_STATUS}; base=ok; htpasswd=${HTPASSWD_STATUS}; chgrp=${CHGRP_STATUS}"
     printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
     )
     ```
 
-    **Ожидаемый результат:** Установлены Docker, `docker compose >= 2.24` (ADR-011), базовые утилиты (`python3`, `rsync`, `tar`, `gzip`, `curl`, `openssl`, `sha256sum`, а при `remote_git`/`local_git` — `git`); зафиксировано наличие `docker-rollout` (при отсутствии допускается fallback `up -d` с окном 5–15 с); при `initial` или отсутствии `.htpasswd` доступны `htpasswd` и право `chgrp` на группу worker-процесса Nginx; при `REQUIRE_FIREWALL=1` доступны `iptables` и `ipset` (ADR-010).
+    **Ожидаемый результат:** Установлены Docker, `docker compose >= 2.24` (ADR-011), базовые утилиты (`python3`, `rsync`, `tar`, `gzip`, `curl`, `openssl`, `sha256sum`, а при `remote_git`/`local_git` — `git`); зафиксировано наличие `docker-rollout` (при отсутствии допускается fallback `up -d` с окном 5–15 с); при `initial` или отсутствии `.htpasswd` доступны `htpasswd` и право `chgrp` на группу worker-процесса Nginx.
 
-    **Условия остановки:** Неподставленные параметры, версия `docker compose < 2.24`, отсутствие обязательной утилиты, отсутствие `htpasswd` или прав `sudo -n chgrp`, либо недоступность `iptables`/`ipset` при `REQUIRE_FIREWALL=1`.
+    **Условия остановки:** Неподставленные параметры, версия `docker compose < 2.24`, отсутствие обязательной утилиты, отсутствие `htpasswd` или прав `sudo -n chgrp`.
 
 ### 2.7. Подготовка целевой директории
 
@@ -421,278 +387,6 @@ pwd
 ```
 
 **Ожидаемый результат:** Директории проекта, bind-маунтов (`data/nginx-dynamic`, `data/ssl`, `data/letsencrypt`), отката и каталога журнала созданы; внешний том `pgdata` создан (при `initial`) или подтверждён (при `update`). Осуществлён переход в целевую директорию, вывод `pwd` совпадает с `target.project_dir`.
-
-### 2.7.1. Первичная инициализация `ipset` `cf_ips_v4` и цепочки `DOCKER-USER`
-
-**Место выполнения:** целевой сервер, Bash.
-
-*(Выполняется при `migration.config.yaml: migration.mode` — `initial` для окружения `production` или при `REQUIRE_FIREWALL=1`. При `update` и в `development`/`staging` шаг пропускается)*
-
-```bash
-(
-set -euo pipefail
-
-MIGRATION_MODE="initial"
-APP_ENV="production"
-
-REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
-
-check_vars() {
-    while [ "$#" -ge 2 ]; do
-        v="$1"
-        val="$2"
-        shift 2
-        case "$val" in
-            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
-                echo "STOP: $v не подставлена: '$val'" >&2
-                exit 26
-                ;;
-        esac
-    done
-}
-
-check_vars \
-    MIGRATION_MODE "$MIGRATION_MODE" \
-    APP_ENV "$APP_ENV"
-
-case "$MIGRATION_MODE" in
-    initial) ;;
-    update)
-        echo "2.7.1: mode=update — первичная инициализация файрвола пропускается."
-        exit 0
-        ;;
-    *)
-        echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2
-        exit 25
-        ;;
-esac
-
-if [[ -z "$REQUIRE_FIREWALL" ]]; then
-    [[ "$APP_ENV" == "production" ]] && REQUIRE_FIREWALL="1" || REQUIRE_FIREWALL="0"
-fi
-
-if [[ "$REQUIRE_FIREWALL" != "1" ]]; then
-    echo "2.7.1: APP_ENV=$APP_ENV, REQUIRE_FIREWALL=$REQUIRE_FIREWALL — инициализация DOCKER-USER пропускается."
-    exit 0
-fi
-
-find_bin() {
-    local name="$1"
-    if command -v "$name" >/dev/null 2>&1; then
-        command -v "$name"
-    elif [[ -x "/usr/sbin/$name" ]]; then
-        printf '/usr/sbin/%s\n' "$name"
-    elif [[ -x "/sbin/$name" ]]; then
-        printf '/sbin/%s\n' "$name"
-    else
-        return 1
-    fi
-}
-
-IPT_BIN="$(find_bin iptables)" || { echo "STOP: утилита iptables не найдена (ADR-010)" >&2; exit 1; }
-IPSET_BIN="$(find_bin ipset)" || { echo "STOP: утилита ipset не найдена (ADR-010)" >&2; exit 1; }
-
-IPT_CMD=("$IPT_BIN")
-IPSET_CMD=("$IPSET_BIN")
-
-if [[ "${EUID}" -ne 0 ]]; then
-    command -v sudo >/dev/null 2>&1 || { echo "STOP: утилита sudo не найдена" >&2; exit 1; }
-    sudo -n true >/dev/null 2>&1 || { echo "STOP: требуется NOPASSWD sudo для настройки ipset/iptables" >&2; exit 1; }
-    IPT_CMD=(sudo -n "$IPT_BIN")
-    IPSET_CMD=(sudo -n "$IPSET_BIN")
-fi
-
-TMP_V4="$(mktemp)"
-TMP_SET="cf_ips_v4_init_$$"
-trap 'rm -f "${TMP_V4:-}"; "${IPSET_CMD[@]}" destroy "${TMP_SET}" >/dev/null 2>&1 || true' EXIT
-
-curl -fsS --proto '=https' --connect-timeout 10 --max-time 30 \
-    "https://www.cloudflare.com/ips-v4" -o "$TMP_V4" \
-    || { echo "STOP: не удалось загрузить IPv4-диапазоны Cloudflare" >&2; exit 1; }
-
-[[ -s "$TMP_V4" ]] || { echo "STOP: пустой ответ при загрузке IPv4-диапазонов Cloudflare" >&2; exit 1; }
-
-VALID_V4="$(python3 - "$TMP_V4" <<'PY'
-import ipaddress, sys
-from pathlib import Path
-
-if len(sys.argv) < 2 or not sys.argv[1]:
-    raise SystemExit("missing TMP_V4 path")
-p = Path(sys.argv[1])
-if not p.is_file():
-    raise SystemExit(f"not a regular file: {p}")
-
-seen = set()
-for raw in p.read_text(encoding="utf-8").splitlines():
-    s = raw.strip()
-    if not s:
-        continue
-    net = ipaddress.ip_network(s, strict=True)
-    if net.version != 4 or net.prefixlen == 0:
-        raise SystemExit(f"invalid IPv4 prefix: {s}")
-    seen.add(str(net))
-if len(seen) < 15:
-    raise SystemExit(f"too few IPv4 prefixes: {len(seen)}")
-print("\n".join(sorted(seen, key=ipaddress.ip_network)))
-PY
-)"
-
-[[ -n "$VALID_V4" ]] || { echo "STOP: пустой список валидных IPv4-префиксов" >&2; exit 1; }
-
-# Атомарная инициализация/обновление ipset cf_ips_v4 без разрыва ссылок iptables
-"${IPSET_CMD[@]}" destroy "$TMP_SET" >/dev/null 2>&1 || true
-"${IPSET_CMD[@]}" create "$TMP_SET" hash:net family inet
-
-while IFS= read -r cidr; do
-    [[ -n "$cidr" ]] && "${IPSET_CMD[@]}" add "$TMP_SET" "$cidr" -exist
-done <<< "$VALID_V4"
-
-if HDR="$("${IPSET_CMD[@]}" list -t cf_ips_v4 2>/dev/null)"; then
-    CUR_TYPE="$(printf '%s\n' "$HDR" | awk -F': ' '/^Type:/ {print $2}')"
-    CUR_FAM="$(printf '%s\n' "$HDR" | awk '/^Header:/ {for(i=1;i<=NF;i++) if($i=="family") print $(i+1)}')"
-    [[ "$CUR_TYPE" == "hash:net" && "$CUR_FAM" == "inet" ]] \
-        || { echo "STOP: существующий cf_ips_v4 несовместим (type=${CUR_TYPE:-?}, family=${CUR_FAM:-?}), ожидается hash:net/inet" >&2; exit 1; }
-else
-    "${IPSET_CMD[@]}" create cf_ips_v4 hash:net family inet
-fi
-
-"${IPSET_CMD[@]}" swap "$TMP_SET" cf_ips_v4
-"${IPSET_CMD[@]}" destroy "$TMP_SET"
-
-# Правила DOCKER-USER: разрешаем ESTABLISHED,RELATED и входящий (DNAT) трафик на 80,443 только из cf_ips_v4
-del_rule() {
-    while "${IPT_CMD[@]}" -C DOCKER-USER "$@" 2>/dev/null; do
-        "${IPT_CMD[@]}" -D DOCKER-USER "$@"
-    done
-}
-
-del_rule -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
-del_rule -p tcp -m multiport --dports 80,443 -m set --match-set cf_ips_v4 src -j RETURN
-del_rule -p tcp -m multiport --dports 80,443 -j DROP
-del_rule -m conntrack --ctstate DNAT -p tcp -m multiport --dports 80,443 -m set --match-set cf_ips_v4 src -j RETURN
-del_rule -m conntrack --ctstate DNAT -p tcp -m multiport --dports 80,443 -j DROP
-
-"${IPT_CMD[@]}" -I DOCKER-USER 1 -m conntrack --ctstate DNAT -p tcp -m multiport --dports 80,443 -j DROP
-"${IPT_CMD[@]}" -I DOCKER-USER 1 -m conntrack --ctstate DNAT -p tcp -m multiport --dports 80,443 -m set --match-set cf_ips_v4 src -j RETURN
-"${IPT_CMD[@]}" -I DOCKER-USER 1 -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
-
-STEP=2.7.1
-DATE_UTC="$(date -u +%FT%T)"
-NOTE="Набор ipset cf_ips_v4 (hash:net) заполнен, правила DOCKER-USER установлены"
-OUTPUT="cf_ips_v4=$(printf '%s\n' "$VALID_V4" | wc -l | tr -d ' ')"
-printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
-)
-```
-
-**Ожидаемый результат:** Набор `cf_ips_v4` (`hash:net`) создан и заполнен актуальными IPv4-префиксами Cloudflare ($\ge 15$ записей), а в цепочке `DOCKER-USER` установлены правила разрешения `RELATED,ESTABLISHED` и трафика на TCP-порты `80,443` исключительно из `cf_ips_v4` с отбросом прочего входящего трафика на `80,443`.
-
-**Условия остановки:** Ошибка загрузки или валидации префиксов Cloudflare, отсутствие прав `sudo -n` либо ошибка `ipset`/`iptables`.
-
-### 2.8. Проверка входного межсетевого экрана (Cloudflare allowlist)
-
-**Место выполнения:** целевой сервер, Bash.
-
-*(Выполняется при `migration.config.yaml: migration.mode` — `initial` для окружения `production` или при `REQUIRE_FIREWALL=1`. При `update` и в `development`/`staging` шаг пропускается)*
-
-```bash
-(
-set -euo pipefail
-
-MIGRATION_MODE="initial"
-APP_ENV="production"
-REQUIRE_FIREWALL="${REQUIRE_FIREWALL:-}"
-
-check_vars() {
-    while [ "$#" -ge 2 ]; do
-        v="$1"
-        val="$2"
-        shift 2
-        case "$val" in
-            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
-                echo "STOP: $v не подставлена: '$val'" >&2
-                exit 26
-                ;;
-        esac
-    done
-}
-
-check_vars \
-    MIGRATION_MODE "$MIGRATION_MODE" \
-    APP_ENV "$APP_ENV"
-
-case "$MIGRATION_MODE" in
-    initial) ;;
-    update)
-        echo "2.8: mode=update — первичная проверка файрвола пропускается."
-        exit 0
-        ;;
-    *)
-        echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2
-        exit 25
-        ;;
-esac
-
-if [[ -z "$REQUIRE_FIREWALL" ]]; then
-    [[ "$APP_ENV" == "production" ]] && REQUIRE_FIREWALL="1" || REQUIRE_FIREWALL="0"
-fi
-
-if [[ "$REQUIRE_FIREWALL" != "1" ]]; then
-    echo "2.8: APP_ENV=$APP_ENV, REQUIRE_FIREWALL=$REQUIRE_FIREWALL — проверка DOCKER-USER пропускается."
-    exit 0
-fi
-
-find_bin() {
-    local name="$1"
-    if command -v "$name" >/dev/null 2>&1; then
-        command -v "$name"
-    elif [[ -x "/usr/sbin/$name" ]]; then
-        printf '/usr/sbin/%s\n' "$name"
-    elif [[ -x "/sbin/$name" ]]; then
-        printf '/sbin/%s\n' "$name"
-    else
-        return 1
-    fi
-}
-
-IPT_BIN="$(find_bin iptables)" || { echo "STOP: утилита iptables не найдена (ADR-010)" >&2; exit 1; }
-IPSET_BIN="$(find_bin ipset)" || { echo "STOP: утилита ipset не найдена (ADR-010)" >&2; exit 1; }
-
-IPT_CMD=("$IPT_BIN")
-IPSET_CMD=("$IPSET_BIN")
-if [[ "${EUID}" -ne 0 ]]; then
-    command -v sudo >/dev/null 2>&1 || { echo "STOP: требуется root или sudo для проверки DOCKER-USER" >&2; exit 1; }
-    IPT_CMD=(sudo -n "$IPT_BIN")
-    IPSET_CMD=(sudo -n "$IPSET_BIN")
-fi
-
-RULES="$("${IPT_CMD[@]}" -S DOCKER-USER 2>&1)" \
-    || { echo "STOP: цепочка DOCKER-USER отсутствует или недоступна: $RULES" >&2; exit 1; }
-
-RULE_COUNT="$(printf '%s\n' "$RULES" | grep -cE '^-A ' || true)"
-[[ "$RULE_COUNT" -ge 1 ]] \
-    || { echo "STOP: цепочка DOCKER-USER пуста — origin будет доступен в обход Cloudflare (ADR-010)" >&2; exit 1; }
-
-printf '%s\n' "$RULES" | grep -q 'cf_ips_v4' \
-    || { echo "STOP: в правилах DOCKER-USER не найдена ссылка на ipset cf_ips_v4 (ADR-010)" >&2; exit 1; }
-
-IPSET_OUT="$("${IPSET_CMD[@]}" list cf_ips_v4 2>&1)" \
-    || { echo "STOP: набор ipset cf_ips_v4 отсутствует: $IPSET_OUT" >&2; exit 1; }
-
-CF_ENTRIES="$(printf '%s\n' "$IPSET_OUT" | awk -F': ' '/^Number of entries:/ {print $2}')"
-[[ "${CF_ENTRIES:-0}" -ge 15 ]] \
-    || { echo "STOP: набор cf_ips_v4 содержит ${CF_ENTRIES:-0} записей (требуется >= 15 по ADR-010)" >&2; exit 1; }
-
-STEP=2.8
-DATE_UTC="$(date -u +%FT%T)"
-NOTE="Файрвол DOCKER-USER и ipset cf_ips_v4 проверены"
-OUTPUT="rules=${RULE_COUNT}; cf_ips_v4=${CF_ENTRIES}"
-printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
-)
-```
-
-**Ожидаемый результат:** Цепочка `DOCKER-USER` существует, содержит активные правила со ссылкой на `cf_ips_v4`, а набор `ipset` `cf_ips_v4` загружен ($\ge 15$ префиксов IPv4) до публикации портов `80`/`443` (ADR-010).
-
-**Условия остановки:** Отсутствие утилит `iptables`/`ipset`, отсутствие прав `root` или `sudo -n`, отсутствие/пустота цепочки `DOCKER-USER` либо отсутствие/неполнота набора `cf_ips_v4`.
 
 ### 2.9. Проверка прямого доступа «исходный → целевой» (Push)
 
@@ -832,7 +526,7 @@ case "$MIGRATION_MODE" in
         ;;
 esac
 
-CONFLICTS="$(pgrep -af '[p]g_dump|[c]ertbot|[u]pdate_cf_ips\.sh|[d]eploy\.sh' || true)"
+CONFLICTS="$(pgrep -af '[p]g_dump|[c]ertbot|[d]eploy\.sh' || true)"
 [[ -z "$CONFLICTS" ]] \
     || { echo "STOP: обнаружены активные фоновые процессы, дождитесь их завершения:"$'\n'"$CONFLICTS" >&2; exit 1; }
 
@@ -847,7 +541,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** Конкурирующие фоновые задачи (`pg_dump`, `certbot`, `update_cf_ips.sh`, `deploy.sh`) не выполняются; текущий `crontab` выведен для контроля времени ближайших плановых запусков; рабочие контейнеры продолжают обслуживание запросов.
+**Ожидаемый результат:** Конкурирующие фоновые задачи (`pg_dump`, `certbot`, `deploy.sh`) не выполняются; текущий `crontab` выведен для контроля времени ближайших плановых запусков; рабочие контейнеры продолжают обслуживание запросов.
 
 **Условия остановки:** Обнаружен активный конкурирующий процесс или не подставлен параметр `migration.mode`.
 
@@ -908,7 +602,8 @@ done
     || { echo "STOP: не найдены файлы конфигурации для резервного копирования" >&2; exit 1; }
 
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
-ARCHIVE="$ROLLBACK_DIR/config_backup_${TS}.tar.gz"
+SAFE_TAG="${PREV_IMAGE_TAG//[^A-Za-z0-9._-]/_}"
+ARCHIVE="$ROLLBACK_DIR/config_backup_${TS}_${SAFE_TAG}.tar.gz"
 
 TAR_CMD=(tar)
 NEED_CHOWN=0
@@ -944,7 +639,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** В `journal.rollback_dir` создан архив `config_backup_<timestamp>.tar.gz` (права `0600`) с контрольной суммой `.sha256`, включающий `.env*`, `docker-compose.yml`, `nginx/`, `scripts/`, `data/nginx-dynamic/`, `data/ssl/` и `data/letsencrypt/`; в `prev_release.env` сохранены текущий образ и тег контейнера `web` для быстрого отката.
+**Ожидаемый результат:** В `journal.rollback_dir` создан архив `config_backup_<timestamp>_<prev_tag>.tar.gz` (права `0600`) с контрольной суммой `.sha256`, включающий `.env*`, `docker-compose.yml`, `nginx/`, `scripts/`, `data/nginx-dynamic/`, `data/ssl/` и `data/letsencrypt/`; в `prev_release.env` сохранены текущий образ и тег контейнера `web` для быстрого отката.
 
 **Условия остановки:** Отсутствие запущенного контейнера `web`, невозможность определить текущий тег образа или ошибка чтения/упаковки файлов конфигурации и сертификатов.
 
@@ -985,8 +680,13 @@ PG_CID="$(APP_ENV="$APP_ENV" APP_IMAGE_TAG="${APP_IMAGE_TAG:-current}" ./scripts
 [[ -n "$PG_CID" ]] \
     || { echo "STOP: запущенный контейнер postgres не найден" >&2; exit 1; }
 
+PREV_IMAGE_TAG="$(awk -F= '$1=="PREV_IMAGE_TAG"{print $2; exit}' "$ROLLBACK_DIR/prev_release.env" 2>/dev/null || true)"
+[[ -n "$PREV_IMAGE_TAG" ]] \
+    || { echo "STOP: PREV_IMAGE_TAG не найден в '$ROLLBACK_DIR/prev_release.env' (сначала выполните шаг 3.1)" >&2; exit 1; }
+
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
-DUMP_FILE="$ROLLBACK_DIR/db_backup_${TS}.dump"
+SAFE_TAG="${PREV_IMAGE_TAG//[^A-Za-z0-9._-]/_}"
+DUMP_FILE="$ROLLBACK_DIR/db_backup_${TS}_${SAFE_TAG}.dump"
 
 APP_ENV="$APP_ENV" APP_IMAGE_TAG="${APP_IMAGE_TAG:-current}" \
     ./scripts/cc.sh exec -T postgres sh -c \
@@ -1019,7 +719,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** Без остановки контейнеров в `journal.rollback_dir` создан непустой custom-дамп `db_backup_<timestamp>.dump` (права `0600`) с контрольной суммой `.sha256`; целостность оглавления подтверждена через `pg_restore -l`; путь к дампу зафиксирован в `prev_release.env` (`DB_BACKUP_FILE`) для раздела 8.
+**Ожидаемый результат:** Без остановки контейнеров в `journal.rollback_dir` создан непустой custom-дамп `db_backup_<timestamp>_<prev_tag>.dump` (права `0600`) с контрольной суммой `.sha256`; целостность оглавления подтверждена через `pg_restore -l`; путь к дампу зафиксирован в `prev_release.env` (`DB_BACKUP_FILE`) для раздела 8.
 
 **Условия остановки:** Отсутствие запущенного контейнера `postgres`, ошибка `pg_dump`, нулевой размер файла дампа или сбой проверки `pg_restore -l`.
 
@@ -1142,7 +842,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
-CODE_REF="0.1.2"
+CODE_REF="0.1.4"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1652,13 +1352,6 @@ PY
     HTPASSWD_STATE="generated"
 fi
 
-CF_IPS_FILE="$TARGET_DIR/data/nginx-dynamic/cloudflare-ips.conf"
-if [[ ! -f "$CF_IPS_FILE" ]]; then
-    [[ -f "$TARGET_DIR/nginx/cloudflare-ips.conf" ]] \
-        || { echo "STOP: отсутствует nginx/cloudflare-ips.conf для первичного bootstrap (ADR-010)" >&2; exit 1; }
-    install -m 0644 "$TARGET_DIR/nginx/cloudflare-ips.conf" "$CF_IPS_FILE"
-fi
-
 APP_ENV="$APP_ENV" APP_IMAGE_TAG="${APP_IMAGE_TAG:-check}" ./scripts/cc.sh config -q
 
 STEP=4.3.2
@@ -1669,7 +1362,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** Файлы `.env` и `.env.<APP_ENV>` имеют права `0600` (при `initial` скопированы с исходного сервера и адаптированы под целевое окружение; при `update` сохранены без перезаписи и сверены с `.env.example`); файл `data/nginx-dynamic/.htpasswd` атомарно сгенерирован из `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` (права `0640`, группа worker-процесса Nginx); при отсутствии создан `data/nginx-dynamic/cloudflare-ips.conf` из seed; команда `./scripts/cc.sh config -q` завершилась без ошибок.
+**Ожидаемый результат:** Файлы `.env` и `.env.<APP_ENV>` имеют права `0600` (при `initial` скопированы с исходного сервера и адаптированы под целевое окружение; при `update` сохранены без перезаписи и сверены с `.env.example`); файл `data/nginx-dynamic/.htpasswd` атомарно сгенерирован из `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` (права `0640`, группа worker-процесса Nginx); команда `./scripts/cc.sh config -q` завершилась без ошибок.
 
 **Условия остановки:** Отсутствие `.env*` на исходном (при `initial`) или целевом (при `update`) сервере; наличие незаполненных новых ключей из `.env.example` при `update`; отсутствие `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` при генерации `.htpasswd` или ошибка валидации `./scripts/cc.sh config -q`.
 
@@ -1749,7 +1442,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
 IMAGES_METHOD="build"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2074,7 +1767,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Место выполнения:** целевой сервер, Bash.
 
-*(Рекомендуется выполнять внутри `tmux`, чтобы обрыв SSH не прервал деплой. При `migration.mode = initial` и `app_env = production`: убедитесь, что в Cloudflare настроены проксированные A-записи для `<CANONICAL_HOST>` и `www.<CANONICAL_HOST>`, а на время первичного выпуска сертификата Let's Encrypt режим SSL/TLS установлен в `Full` либо отключён HTTPS-редирект для `/.well-known/acme-challenge/*`, чтобы избежать ошибки 526 на самоподписанном `cert-init`; после успешного завершения `deploy.sh` переключите режим в `Full (Strict)`.)*
+*(Рекомендуется выполнять внутри `tmux`, чтобы обрыв SSH не прервал деплой. При `migration.mode = initial` и `app_env = production`: убедитесь, что в DNS настроены прямые A-записи (`DNS only`, без проксирования) для `<CANONICAL_HOST>` и `www.<CANONICAL_HOST>`, указывающие на внешний IPv4 целевого сервера, чтобы Let's Encrypt прошёл HTTP-01 challenge по `/.well-known/acme-challenge/*`.)*
 
 ```bash
 (
@@ -2083,7 +1776,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 MIGRATION_MODE="update"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 IMAGES_METHOD="build"
 ENABLE_WORKER="0"
 
@@ -2230,7 +1923,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 ENABLE_WORKER="0"
 
 check_vars() {
@@ -2333,7 +2026,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2512,7 +2205,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 ENABLE_WORKER="0"
 MIGRATION_MODE="update"
 
@@ -2589,9 +2282,9 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 ### 7.4. Проверка и настройка регламентных задач (`cron`)
 
-**Место выполнения:** целевой сервер, Bash (требуются права `sudo` для `/etc/cron.d/fish-workshop-cf-ips`).
+**Место выполнения:** целевой сервер, Bash.
 
-*(Выполняется после шага `7.3` в обоих режимах `initial` и `update`: проверяет активность `cron`, тестирует `./scripts/backup_db.sh`, продление `certbot` + `./scripts/cc.sh reload-nginx` и `./scripts/update_cf_ips.sh` в очищенном окружении `env -i`, а затем устанавливает или актуализирует `APP_IMAGE_TAG` в пользовательском `crontab` и `/etc/cron.d/fish-workshop-cf-ips`.)*
+*(Выполняется после шага `7.3` в обоих режимах `initial` и `update`: проверяет активность `cron`, тестирует `./scripts/backup_db.sh` и продление `certbot` + `./scripts/cc.sh reload-nginx` в очищенном окружении `env -i`, а затем устанавливает или актуализирует `APP_IMAGE_TAG` в пользовательском `crontab`.)*
 
 ```bash
 (
@@ -2599,7 +2292,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 MIGRATION_MODE="update"
 
 check_vars() {
@@ -2643,7 +2336,7 @@ systemctl is-active --quiet cron \
 echo "=== Часовой пояс хоста: $(date) ==="
 
 # 2. Проверка наличия и прав исполнения регламентных скриптов
-for job_script in scripts/cc.sh scripts/backup_db.sh scripts/update_cf_ips.sh; do
+for job_script in scripts/cc.sh scripts/backup_db.sh; do
     [[ -x "$job_script" ]] \
         || { echo "STOP 7.4: скрипт '$job_script' отсутствует или не исполняемый" >&2; exit 74; }
 done
@@ -2665,11 +2358,6 @@ env -i HOME="$HOME" PATH="$CRON_PATH" \
 env -i HOME="$HOME" PATH="$CRON_PATH" \
     APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
     "${TARGET_DIR}/scripts/cc.sh" reload-nginx
-
-echo "=== Проверка scripts/update_cf_ips.sh (root) ==="
-sudo env -i PATH="$CRON_PATH" \
-    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
-    "${TARGET_DIR}/scripts/update_cf_ips.sh"
 
 # 4. Идемпотентная установка/обновление управляемого блока в пользовательском crontab
 EXISTING_CRON="$(crontab -l 2>/dev/null || true)"
@@ -2713,34 +2401,18 @@ PY
 )"
 printf '%s\n' "$UPDATED_CRON" | crontab -
 
-# 5. Идемпотентная установка/обновление системного root-cron для Cloudflare IP (имя без точек!)
-CF_CRON_FILE="/etc/cron.d/fish-workshop-cf-ips"
-sudo tee "$CF_CRON_FILE" >/dev/null <<EOF
-SHELL=/bin/bash
-PATH=${CRON_PATH}
-APP_ENV=${APP_ENV}
-APP_IMAGE_TAG=${APP_IMAGE_TAG}
-
-# Ежедневное обновление диапазонов Cloudflare (ipset + nginx) в 03:35 по времени хоста
-35 3 * * * root ${TARGET_DIR}/scripts/update_cf_ips.sh 2>&1 | logger -t fish-cf-ips
-EOF
-sudo chown root:root "$CF_CRON_FILE"
-sudo chmod 644 "$CF_CRON_FILE"
-
 echo "=== Пользовательский crontab ($(id -un)) ==="
 crontab -l
-echo "=== Системный cron (${CF_CRON_FILE}) ==="
-cat "$CF_CRON_FILE"
 
 STEP=7.4
 DATE_UTC="$(date -u +%FT%T)"
-NOTE="Регламентные задачи (бэкап БД, TLS renew, CF IP) проверены и настроены в cron"
-OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok; cf_cron=ok"
+NOTE="Регламентные задачи (бэкап БД, TLS renew) проверены и настроены в cron"
+OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok"
 printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** Служба `cron` активна; контрольные прогоны бэкапа БД, `--dry-run` продления TLS с `reload-nginx` и `update_cf_ips.sh` завершились без ошибок; в пользовательском `crontab` и `/etc/cron.d/fish-workshop-cf-ips` прописан актуальный `APP_IMAGE_TAG`; в журнале зафиксирована строка шага `7.4`.
+**Ожидаемый результат:** Служба `cron` активна; контрольные прогоны бэкапа БД и `--dry-run` продления TLS с `reload-nginx` завершились без ошибок; в пользовательском `crontab` прописан актуальный `APP_IMAGE_TAG`; в журнале зафиксирована строка шага `7.4`.
 
 ## 8. Подтверждение или отказ релиза
 
@@ -2758,7 +2430,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.2"
+APP_IMAGE_TAG="0.1.4"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
