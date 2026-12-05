@@ -154,11 +154,6 @@ else:
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-PRICE_TEMPLATE_PATH = (
-    BASE_DIR / "assets" / "templates_xlsx" / "price_master_template.xlsx"
-)
-STORAGE_CACHE_DIR = config.django.storage_cache_dir
-
 # Тонкий проброс доменных границ из AppConfig (test-seam для override_settings, ADR-008)
 STORAGE_CACHE_DIR = config.storage.cache_dir
 PRICE_TEMPLATE_PATH = config.catalog.template_path
