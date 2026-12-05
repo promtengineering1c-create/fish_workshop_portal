@@ -23,13 +23,56 @@ class UserAdmin(BaseUserAdmin):
     add_form = CustomUserCreationForm
 
     ordering = ("email",)
-    list_display = ("email", "is_staff", "is_active", "created_at")
-    list_filter = ("is_staff", "is_superuser", "is_active")
-    search_fields = ("email",)
-    readonly_fields = ("last_login", "created_at", "updated_at")
+    list_display = (
+        "email",
+        "is_email_verified",
+        "subscription_status",
+        "is_verified_b2b",
+        "is_staff",
+        "is_active",
+        "created_at",
+    )
+    list_filter = (
+        "is_email_verified",
+        "subscription_status",
+        "is_verified_b2b",
+        "is_staff",
+        "is_superuser",
+        "is_active",
+    )
+    search_fields = ("email", "phone", "max_user_id", "tg_id", "vk_id")
+    readonly_fields = (
+        "is_email_verified",
+        "email_verified_at",
+        "subscription_status",
+        "consent_given_at",
+        "unsubscribed_at",
+        "marketing_profile",
+        "last_login",
+        "created_at",
+        "updated_at",
+    )
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),
+        (
+            "Контакты и мессенджеры",
+            {"fields": ("phone", "max_user_id", "tg_id", "vk_id")},
+        ),
+        (
+            "Подписка и B2B",
+            {
+                "fields": (
+                    "is_email_verified",
+                    "email_verified_at",
+                    "subscription_status",
+                    "consent_given_at",
+                    "unsubscribed_at",
+                    "is_verified_b2b",
+                    "marketing_profile",
+                )
+            },
+        ),
         (
             "Права доступа",
             {

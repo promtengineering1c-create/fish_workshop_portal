@@ -254,7 +254,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
     HTPASSWD_STATUS="ok"
     if ! command -v htpasswd >/dev/null 2>&1; then
         if [[ "$MIGRATION_MODE" == "initial" ]]; then
-            echo "STOP: утилита htpasswd (пакет apache2-utils) не найдена — требуется для генерации .htpasswd на шаге 4.3.2 (ADR-010)" >&2
+            echo "STOP: утилита htpasswd (пакет apache2-utils) не найдена — требуется для генерации .htpasswd на шаге 4.3.2 (ADR-012)" >&2
             exit 1
         elif [[ -s "$TARGET_DIR/data/nginx-dynamic/.htpasswd" ]]; then
             HTPASSWD_STATUS="absent(existing .htpasswd)"
@@ -273,7 +273,7 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
             if sudo -n chgrp "${NGINX_GID}" "$CHGRP_PROBE" >/dev/null 2>&1; then
                 CHGRP_STATUS="ok(sudo)"
             else
-                echo "STOP: требуется NOPASSWD sudo для 'chgrp ${NGINX_GID}' при генерации .htpasswd на шаге 4.3.2 (ADR-010)" >&2
+                echo "STOP: требуется NOPASSWD sudo для 'chgrp ${NGINX_GID}' при генерации .htpasswd на шаге 4.3.2 (ADR-012)" >&2
                 exit 1
             fi
             rm -f "$CHGRP_PROBE"
@@ -842,7 +842,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
-CODE_REF="0.1.4"
+CODE_REF="0.1.6"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1343,7 +1343,7 @@ PY
         chown "0:${NGINX_GID}" "$HTPASSWD_TMP"
     else
         sudo -n chgrp "${NGINX_GID}" "$HTPASSWD_TMP" \
-            || { echo "STOP: не удалось назначить группу GID=${NGINX_GID} для .htpasswd (ADR-010)" >&2; exit 1; }
+            || { echo "STOP: не удалось назначить группу GID=${NGINX_GID} для .htpasswd (ADR-012)" >&2; exit 1; }
     fi
     chmod 640 "$HTPASSWD_TMP"
     mv -f "$HTPASSWD_TMP" "$HTPASSWD_FILE"
@@ -1442,7 +1442,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
 IMAGES_METHOD="build"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1776,7 +1776,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 MIGRATION_MODE="update"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 IMAGES_METHOD="build"
 ENABLE_WORKER="0"
 
@@ -1873,7 +1873,7 @@ BUILD_LOCAL_FLAG="0"
     ENABLE_WORKER="$ENABLE_WORKER" \
     ./scripts/deploy.sh
 
-# ADR-010: если nginx уже работал и nginx/nginx.conf сменил inode, пересоздаём контейнер,
+# ADR-012: если nginx уже работал и nginx/nginx.conf сменил inode, пересоздаём контейнер,
 # чтобы смонтировать актуальный файл (nginx -s reload перечитывает старый inode).
 if [[ "$NGINX_WAS_RUNNING" -eq 1 && -n "$HOST_NGINX_HASH" ]]; then
     CTR_NGINX_HASH="$("${clean_env_cmd[@]}" APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
@@ -1923,7 +1923,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 ENABLE_WORKER="0"
 
 check_vars() {
@@ -2026,7 +2026,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2136,7 +2136,7 @@ code="$(printf '%s\n' "$hdrs" | awk 'NR==1 {sub(/\r$/, ""); print $2}')"
 [[ "$code" == "401" ]] \
     || { echo "STOP 7.2: /admin/ без credentials вернул $code (ожидалось 401 Basic Auth)" >&2; exit 71; }
 printf '%s\n' "$hdrs" | grep -qi '^www-authenticate:.*basic' \
-    || { echo "STOP 7.2: /admin/ вернул 401 без WWW-Authenticate: Basic (ADR-010)" >&2; exit 71; }
+    || { echo "STOP 7.2: /admin/ вернул 401 без WWW-Authenticate: Basic (ADR-012)" >&2; exit 71; }
 
 BASIC_CREDS="$(
     python3 - "$APP_ENV" <<'PY'
@@ -2167,7 +2167,7 @@ if not u or not pw:
 esc = f"{u}:{pw}".replace("\\", "\\\\").replace('"', '\\"')
 sys.stdout.write(f'user = "{esc}"\n')
 PY
-)" || { echo "STOP 7.2: не найдены BASIC_AUTH_USER/BASIC_AUTH_PASSWORD для проверки /admin/ (ADR-010)" >&2; exit 71; }
+)" || { echo "STOP 7.2: не найдены BASIC_AUTH_USER/BASIC_AUTH_PASSWORD для проверки /admin/ (ADR-012)" >&2; exit 71; }
 
 code="$(printf '%s' "$BASIC_CREDS" | curl -ksS -K - --resolve "${CANONICAL_HOST}:443:127.0.0.1" -o /dev/null -w '%{http_code}' \
     "https://${CANONICAL_HOST}/admin/")"
@@ -2205,7 +2205,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 ENABLE_WORKER="0"
 MIGRATION_MODE="update"
 
@@ -2292,7 +2292,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 MIGRATION_MODE="update"
 
 check_vars() {
@@ -2430,7 +2430,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.4"
+APP_IMAGE_TAG="0.1.6"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do

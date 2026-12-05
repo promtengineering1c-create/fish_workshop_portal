@@ -1,0 +1,84 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    {% if has_view_permission %}
+      &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+    {% endif %}
+    &rsaquo; {{ title }}
+  </div>
+{% endblock %}
+
+{% block content %}
+  <div id="content-main">
+    <div class="module" style="padding: 12px 16px; margin-bottom: 16px;">
+      <h2>Требования к файлу .xlsx</h2>
+      <ul>
+        <li>Обязательные колонки (строгие имена, регистр не важен, лишние колонки игнорируются):
+          <code>date</code>, <code>category</code>, <code>sku</code>, <code>name</code>, <code>unit</code>, <code>price</code>.
+        </li>
+        <li><code>date</code> — дата Excel или строка формата <code>YYYY-MM-DD</code>.</li>
+        <li><code>price</code> — неотрицательное число (округляется до <code>0.01</code> по правилу <code>ROUND_HALF_UP</code>).</li>
+        <li>Категории должны идти непрерывными блоками; позиции без категории допускаются только первым или последним блоком.</li>
+        <li>Пара <code>(category, sku)</code> уникальна (регистрозависимо); повтор <code>sku</code> в разных категориях разрешён и фиксируется предупреждением.</li>
+        <li>Максимальный размер файла: {{ max_upload_limit }}. При успешном импорте текущая таблица прайса перезаписывается целиком.</li>
+      </ul>
+    </div>
+
+    <form method="post" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      <fieldset class="module aligned">
+        {% if form.non_field_errors %}
+          <ul class="errorlist">
+            {% for error in form.non_field_errors %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+        <div class="form-row{% if form.file.errors %} errors{% endif %}">
+          {{ form.file.errors }}
+          <div>
+            {{ form.file.label_tag }}
+            {{ form.file }}
+          </div>
+        </div>
+      </fieldset>
+      <div class="submit-row">
+        <input type="submit" value="Загрузить и заменить прайс" class="default">
+        {% if has_view_permission %}
+          <a href="{% url opts|admin_urlname:'changelist' %}" class="closelink">Отмена</a>
+        {% endif %}
+      </div>
+    </form>
+
+    {% if row_errors %}
+      <div class="module" style="margin-top: 20px;">
+        <h2>Ошибки в файле (импорт не выполнен)</h2>
+        <table style="width: 100%;">
+          <thead>
+            <tr>
+              <th style="width: 140px;">Строка</th>
+              <th>Описание ошибки</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row_num, msg in row_errors %}
+              <tr class="{% cycle 'row1' 'row2' %}">
+                <td>{% if row_num is not None %}{{ row_num }}{% else %}Файл / заголовок{% endif %}</td>
+                <td>{{ msg }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if remaining_errors %}
+          <p class="errornote" style="margin: 10px;">
+            Показаны первые {{ row_errors|length }} ошибок. Не показано ещё: {{ remaining_errors }} (полный список записан в логи сервера).
+          </p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

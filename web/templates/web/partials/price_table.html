@@ -1,1 +1,56 @@
-Фрагмент таблицы регулярного ассортимента с фильтрацией по категориям.
+{# Переиспользуемый фрагмент таблицы прайса (Этап 2: SSR, Этап 6: HTMX target #price-table, Этап 10: MAX Mini App) #}
+{# На Этапе 3/6 правило .col-sku можно вынести в основной CSS-файл #}
+<style>
+    .col-sku { display: none; }
+</style>
+
+{% if showcase.unfiltered_count == 0 %}
+    <div class="alert alert-warning" role="alert">
+        Прайс-лист временно недоступен или обновляется. Пожалуйста, зайдите позже.
+    </div>
+{% elif showcase.total_count == 0 %}
+    <p class="price-empty-search">
+        Ничего не найдено по запросу «{{ q }}».
+        <a href="{{ request.path }}">Сбросить</a>
+    </p>
+{% else %}
+    {% if q %}
+        <p class="price-search-summary">
+            Показано {{ showcase.total_count }} из {{ showcase.unfiltered_count }}
+        </p>
+    {% endif %}
+
+    <table class="price-table">
+        <thead>
+            <tr>
+                <th scope="col" class="col-sku">Артикул</th>
+                <th scope="col">Наименование</th>
+                <th scope="col">Ед. изм.</th>
+                <th scope="col">Цена, ₽</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for group in showcase.groups %}
+                {# colspan="3", т.к. .col-sku скрыт через display: none; при показе SKU увеличить до 4 #}
+                {% if group.category %}
+                    <tr class="group-header">
+                        <th colspan="3">{{ group.category }}</th>
+                    </tr>
+                {% elif forloop.last and showcase.groups|length > 1 %}
+                    <tr class="group-header">
+                        <th colspan="3">Прочее</th>
+                    </tr>
+                {% endif %}
+
+                {% for item in group.items %}
+                    <tr>
+                        <td class="col-sku">{{ item.sku }}</td>
+                        <td>{{ item.name }}</td>
+                        <td>{{ item.unit }}</td>
+                        <td>{{ item.price|floatformat:2 }}</td>
+                    </tr>
+                {% endfor %}
+            {% endfor %}
+        </tbody>
+    </table>
+{% endif %}

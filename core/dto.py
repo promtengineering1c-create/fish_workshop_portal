@@ -1,0 +1,52 @@
+"""
+Транспортно-независимые неизменяемые DTO ядра.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogItem:
+    """
+    Строка плоского слепка прайс-листа.
+    Единый контракт для ручного импорта .xlsx (Этап 2) и JSON-пакета PRICE_SYNC (Этап 4).
+    """
+
+    price_date: date
+    category: str
+    sku: str
+    name: str
+    unit: str
+    price: Decimal
+    source_row: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogSyncResult:
+    """Результат успешной транзакционной замены каталога."""
+
+    imported_count: int
+    actual_date: date
+    warnings: tuple[tuple[int | None, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogGroup:
+    """Группа позиций витрины (category=None — позиции без категории)."""
+
+    category: str | None
+    items: tuple[CatalogItem, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogShowcase:
+    """Срез витрины для отображения экранного прайса."""
+
+    actual_date: date | None
+    groups: tuple[CatalogGroup, ...]
+    total_count: int
+    unfiltered_count: int

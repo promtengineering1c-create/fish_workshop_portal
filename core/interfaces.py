@@ -1,8 +1,15 @@
 """
-Протоколы и ABC-интерфейсы для внешних зависимостей: IStorage (save/load/delete), ICaptchaProvider, IMailer, IExchangeGateway, IChannelAdapter (задел под бот MAX в Релизе 1.2).
+Протоколы и ABC-интерфейсы для внешних зависимостей: IStorage (save/load/delete/exists),
+ICatalogXlsxParser, ICaptchaProvider, IMailer, IExchangeGateway, IChannelAdapter
+(задел под бот MAX в Релизе 1.2).
 """
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
+from typing import BinaryIO
+
+from core.dto import CatalogItem
 
 
 class IStorage(ABC):
@@ -26,3 +33,14 @@ class IStorage(ABC):
     @abstractmethod
     def exists(self, key: str) -> bool:
         """Проверяет физическое наличие данных по ключу."""
+
+
+class ICatalogXlsxParser(ABC):
+    """
+    Интерфейс адаптера чтения плоского каталога из бинарного потока .xlsx.
+    Изолирует прикладные сервисы от реализации openpyxl и формат-специфичных проверок.
+    """
+
+    @abstractmethod
+    def parse(self, stream: BinaryIO) -> list[CatalogItem]:
+        """Разбирает seekable-поток .xlsx в список CatalogItem в исходном порядке строк."""

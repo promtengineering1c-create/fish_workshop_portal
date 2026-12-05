@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy.sh — release deployment.
-# Invariants (ADR-009/ADR-010/ADR-011):
+# Invariants (ADR-009/ADR-011/ADR-012):
 #   - APP_IMAGE_TAG must be immutable (git SHA / semver), `latest` rejected.
 #   - CLI-passed APP_ENV / APP_IMAGE_TAG take precedence over .env files.
 #   - DB credentials / POSTGRES_* are forbidden in .env.<APP_ENV> (L1) and compose config validated (L2).
@@ -86,7 +86,7 @@ preflight() {
     die "DB credentials or POSTGRES_* leaked into .env.${APP_ENV}; keep them only in base .env (ADR-011)"
   fi
 
-  # ADR-010: runtime directory for dynamic nginx files (.htpasswd).
+  # ADR-012: runtime directory for dynamic nginx files (.htpasswd).
   mkdir -p data/nginx-dynamic
   [[ -f data/nginx-dynamic/.htpasswd ]] || die "data/nginx-dynamic/.htpasswd must be a regular file"
 
@@ -303,7 +303,7 @@ main() {
     log "skipping worker (ENABLE_WORKER=$ENABLE_WORKER; enable from Stage 7)"
   fi
 
-  # nginx: reload only if running with identical nginx.conf hash; otherwise test and force-recreate (ADR-010).
+  # nginx: reload only if running with identical nginx.conf hash; otherwise test and force-recreate (ADR-012).
   local host_nginx_hash ctr_nginx_hash
   host_nginx_hash="$(sha256sum nginx/nginx.conf | awk '{print $1}')"
   ctr_nginx_hash=""
@@ -316,7 +316,7 @@ main() {
     "${COMPOSE[@]}" exec -T nginx nginx -t
     "${COMPOSE[@]}" exec -T nginx nginx -s reload
   else
-    log "validating nginx.conf and recreating nginx (ADR-010)"
+    log "validating nginx.conf and recreating nginx (ADR-012)"
     "${COMPOSE[@]}" run --rm --no-deps --entrypoint nginx nginx -t
     "${COMPOSE[@]}" up -d --no-deps --force-recreate nginx
   fi

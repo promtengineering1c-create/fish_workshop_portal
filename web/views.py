@@ -9,7 +9,9 @@ from django.conf import settings
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.views.generic import TemplateView
 
-from config.container import get_storage
+from config.container import get_catalog_service, get_storage
+
+_MAX_SEARCH_QUERY_LEN = 100
 
 
 class IndexView(TemplateView):
@@ -18,11 +20,14 @@ class IndexView(TemplateView):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         storage = get_storage()
-        # Условное отображение кнопки скачивания на главной
-        context["has_price"] = storage.exists(settings.PRICE_XLSX_FILENAME)
-        
-        # TBD(depends: stage 2-3): Каталог товаров, штамп CatalogSyncMeta 
-        # и график MobileTradeSchedule будут добавлены в контекст позже.
+
+        context["showcase"] = get_catalog_service().get_showcase(search=q or None)
+        context["price_download_available"] = storage.exists(
+            settings.PRICE_XLSX_FILENAME
+        )
+        context["q"] = q
+
+        # TBD(depends: stage 3): График выездной торговли MobileTradeSchedule.
         return context
 
 
