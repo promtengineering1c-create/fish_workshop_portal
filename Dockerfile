@@ -18,6 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # dummy envs to collect static without database connection
 RUN DJANGO__SECRET_KEY=build-dummy-key \
     DJANGO__DEBUG=False \
+    DJANGO__ALLOWED_HOSTS=localhost \
     APP_ENV=production \
     DB_HOST=db-dummy \
     DB_PORT=5432 \
