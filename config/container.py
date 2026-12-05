@@ -32,5 +32,32 @@ def get_catalog_xlsx_parser() -> ICatalogXlsxParser:
         max_uncompressed_bytes=settings.CATALOG_XLSX_MAX_UNCOMPRESSED_BYTES,
     )
 
+@lru_cache(maxsize=1)
+def get_catalog_repository() -> CatalogRepository:
+    return CatalogRepository()
+
+
+@lru_cache(maxsize=1)
+def get_catalog_service() -> CatalogService:
+    return CatalogService(
+        repository=get_catalog_repository(),
+        parser=get_catalog_xlsx_parser(),
+        max_upload_bytes=settings.CATALOG_XLSX_MAX_UPLOAD_BYTES,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_catalog_repository() -> CatalogRepository:
+    return CatalogRepository()
+
+
+@lru_cache(maxsize=1)
+def get_catalog_service() -> CatalogService:
+    return CatalogService(
+        repository=get_catalog_repository(),
+        parser=get_catalog_xlsx_parser(),
+        max_upload_bytes=settings.CATALOG_XLSX_MAX_UPLOAD_BYTES,
+    )
+
 
 # TBD(depends: stages 4-7 adapters): factory functions for IXlsxRenderer, IRateLimiter, ICaptchaProvider, IMailer, IExchangeGateway

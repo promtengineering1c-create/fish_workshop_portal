@@ -6,12 +6,14 @@ from pydantic import ValidationError
 from config.env import (
     AppConfig,
     CaptchaSettings,
+    CatalogSettings,
     DatabaseSettings,
     DjangoSettings,
     ExchangeSettings,
     RedisSettings,
     SecuritySettings,
     SmtpSettings,
+    StorageSettings,
     _env_files,
 )
 
@@ -37,11 +39,24 @@ def test_env_files_path_traversal_protection(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_django_settings_whitespace_secret_rejected(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("DJANGO__SECRET_KEY=   \n", encoding="utf-8")
+    env_file.write_text(
+        "DJANGO__SECRET_KEY=   \nDJANGO__ALLOWED_HOSTS=localhost\n",
+        encoding="utf-8",
+    )
 
     with pytest.raises(ValidationError):
         DjangoSettings(_env_file=(env_file,))
 
+
+def test_django_settings_requires_allowed_hosts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DJANGO__ALLOWED_HOSTS", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("DJANGO__SECRET_KEY=test-secret\n", encoding="utf-8")
+
+    with pytest.raises(ValidationError):
+        DjangoSettings(_env_file=(env_file,))
 
 def test_database_settings_invalid_port(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
@@ -110,3 +125,76 @@ def test_smtp_settings_encryption_conflict() -> None:
 def test_app_config_immutability(test_app_config: AppConfig) -> None:
     with pytest.raises(AttributeError, match="AppConfig is immutable"):
         test_app_config.django = None
+
+
+def test_storage_settings_reads_storage_cache_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("STORAGE_CACHE_DIR", raising=False)
+    cache_dir = tmp_path / "custom_cache"
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"STORAGE_CACHE_DIR={cache_dir}\n", encoding="utf-8")
+
+    storage = StorageSettings(_env_file=(env_file,))
+    assert storage.cache_dir == cache_dir
+
+
+def test_catalog_settings_validates_limits_and_filename() -> None:
+    with pytest.raises(ValidationError, match="CATALOG_MAX_UNCOMPRESSED_BYTES"):
+        CatalogSettings(
+            max_upload_bytes=2048,
+            max_uncompressed_bytes=1024,
+            _env_file=(),
+        )
+
+    equal_limits = CatalogSettings(
+        max_upload_bytes=1024,
+        max_uncompressed_bytes=1024,
+        _env_file=(),
+    )
+    assert equal_limits.max_upload_bytes == 1024
+
+    for bad_name in ("../price.xlsx", "..", ".", "price.csv", "/abs/price.xlsx"):
+        with pytest.raises(ValidationError):
+            CatalogSettings(price_filename=bad_name, _env_file=())
+
+
+def test_app_config_base_dir_isolation_preserves_env_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    test_app_config: AppConfig,
+) -> None:
+    for var in ("STORAGE_CACHE_DIR", "EXCHANGE_BASE_DIR", "CATALOG_TEMPLATE_PATH"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+
+    isolated = AppConfig(
+        base_dir=tmp_path,
+        django=test_app_config.django,
+        db=test_app_config.db,
+        redis=test_app_config.redis,
+        security=test_app_config.security,
+        captcha=test_app_config.captcha,
+        smtp=test_app_config.smtp,
+    )
+    assert isolated.storage.cache_dir == tmp_path / "cache"
+    assert isolated.exchange.base_dir == tmp_path / "exchange"
+    assert (
+        isolated.catalog.template_path
+        == tmp_path / "assets" / "templates_xlsx" / "price_master_template.xlsx"
+    )
+
+    custom_cache = tmp_path / "env_cache"
+    (tmp_path / ".env").write_text(
+        f"STORAGE_CACHE_DIR={custom_cache}\n", encoding="utf-8"
+    )
+    overridden = AppConfig(
+        base_dir=tmp_path,
+        django=test_app_config.django,
+        db=test_app_config.db,
+        redis=test_app_config.redis,
+        security=test_app_config.security,
+        captcha=test_app_config.captcha,
+        smtp=test_app_config.smtp,
+    )
+    assert overridden.storage.cache_dir == custom_cache

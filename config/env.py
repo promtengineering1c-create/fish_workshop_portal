@@ -1,5 +1,5 @@
 """
-Каскадная загрузка окружения (.env.development / .env) и изолированные классы BaseSettings с env_prefix (DatabaseSettings, RedisSettings, SecuritySettings, ExchangeSettings, CaptchaSettings, SmtpSettings), объединенные в агрегатор AppConfig.
+Каскадная загрузка окружения (.env.development / .env) и изолированные классы BaseSettings по инфраструктурным границам (Django, Database, Redis, Security, Exchange, Captcha, Smtp, Storage, Catalog), объединенные в агрегатор AppConfig.
 """
 
 from functools import lru_cache
@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
-    AliasChoices,
     BeforeValidator,
     Field,
     SecretStr,
@@ -63,15 +62,7 @@ class DjangoSettings(_BaseDomainSettings):
 
     secret_key: NonEmptySecretStr
     debug: bool = False
-    allowed_hosts: Annotated[list[NonEmptyStr], NoDecode] = Field(
-        default_factory=lambda: ["localhost", "127.0.0.1"],
-        min_length=1,
-    )
-    
-    storage_cache_dir: Path = Field(
-        default=BASE_DIR / "cache",
-        validation_alias=AliasChoices("STORAGE_CACHE_DIR", "storage_cache_dir"),
-    )
+    allowed_hosts: Annotated[list[NonEmptyStr], NoDecode] = Field(min_length=1)
 
     @field_validator("allowed_hosts", mode="before")
     @classmethod
@@ -197,6 +188,37 @@ class SmtpSettings(_BaseDomainSettings):
             )
         return self
 
+class StorageSettings(_BaseDomainSettings):
+    model_config = SettingsConfigDict(env_prefix="STORAGE_")
+
+    cache_dir: Path = BASE_DIR / "cache"
+
+
+class CatalogSettings(_BaseDomainSettings):
+    model_config = SettingsConfigDict(env_prefix="CATALOG_")
+
+    template_path: Path = (
+        BASE_DIR / "assets" / "templates_xlsx" / "price_master_template.xlsx"
+    )
+    price_filename: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*\.xlsx$",
+        ),
+    ] = "price.xlsx"
+    # Ограничено client_max_body_size (10m) в nginx/nginx.conf (ADR-012)
+    max_upload_bytes: Annotated[int, Field(gt=0)] = 5 * 1024 * 1024
+    max_uncompressed_bytes: Annotated[int, Field(gt=0)] = 50 * 1024 * 1024
+
+    @model_validator(mode="after")
+    def validate_xlsx_limits(self) -> "CatalogSettings":
+        if self.max_uncompressed_bytes < self.max_upload_bytes:
+            raise ValueError(
+                "CATALOG_MAX_UNCOMPRESSED_BYTES must be >= CATALOG_MAX_UPLOAD_BYTES"
+            )
+        return self
+
 
 class AppConfig:
     """Неизменяемый агрегатор доменных конфигураций с однократным разрешением каскада .env."""
@@ -209,6 +231,8 @@ class AppConfig:
         "exchange",
         "captcha",
         "smtp",
+        "storage",
+        "catalog",
     )
 
     def __init__(
@@ -222,6 +246,8 @@ class AppConfig:
         exchange: ExchangeSettings | None = None,
         captcha: CaptchaSettings | None = None,
         smtp: SmtpSettings | None = None,
+        storage: StorageSettings | None = None,
+        catalog: CatalogSettings | None = None,
     ) -> None:
         env_files = _env_files(base_dir)
         object.__setattr__(
@@ -244,11 +270,18 @@ class AppConfig:
             "security",
             security if security is not None else SecuritySettings(_env_file=env_files),
         )
-        object.__setattr__(
-            self,
-            "exchange",
-            exchange if exchange is not None else ExchangeSettings(_env_file=env_files),
+        resolved_exchange = (
+            exchange if exchange is not None else ExchangeSettings(_env_file=env_files)
         )
+        if (
+            exchange is None
+            and base_dir != BASE_DIR
+            and "base_dir" not in resolved_exchange.model_fields_set
+        ):
+            resolved_exchange = resolved_exchange.model_copy(
+                update={"base_dir": base_dir / "exchange"}
+            )
+        object.__setattr__(self, "exchange", resolved_exchange)
         object.__setattr__(
             self,
             "captcha",
@@ -259,6 +292,35 @@ class AppConfig:
             "smtp",
             smtp if smtp is not None else SmtpSettings(_env_file=env_files),
         )
+        resolved_storage = (
+            storage if storage is not None else StorageSettings(_env_file=env_files)
+        )
+        if (
+            storage is None
+            and base_dir != BASE_DIR
+            and "cache_dir" not in resolved_storage.model_fields_set
+        ):
+            resolved_storage = resolved_storage.model_copy(
+                update={"cache_dir": base_dir / "cache"}
+            )
+        object.__setattr__(self, "storage", resolved_storage)
+        resolved_catalog = (
+            catalog if catalog is not None else CatalogSettings(_env_file=env_files)
+        )
+        if (
+            catalog is None
+            and base_dir != BASE_DIR
+            and "template_path" not in resolved_catalog.model_fields_set
+        ):
+            resolved_catalog = resolved_catalog.model_copy(
+                update={
+                    "template_path": base_dir
+                    / "assets"
+                    / "templates_xlsx"
+                    / "price_master_template.xlsx"
+                }
+            )
+        object.__setattr__(self, "catalog", resolved_catalog)
 
     def __setattr__(self, name: str, value: Any) -> None:
         raise AttributeError("AppConfig is immutable")

@@ -8,16 +8,23 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
-from config.container import get_storage
+from config.container import (
+    get_catalog_repository,
+    get_catalog_service,
+    get_catalog_xlsx_parser,
+    get_storage,
+)
 from config.env import (
     AppConfig,
     CaptchaSettings,
+    CatalogSettings,
     DatabaseSettings,
     DjangoSettings,
     ExchangeSettings,
     RedisSettings,
     SecuritySettings,
     SmtpSettings,
+    StorageSettings,
 )
 from core.interfaces import IStorage
 from integrations.storage.local_fs import LocalFileSystemStorage
@@ -25,9 +32,21 @@ from integrations.storage.local_fs import LocalFileSystemStorage
 
 @pytest.fixture(autouse=True)
 def reset_container_cache() -> Generator[None, None, None]:
-    get_storage.cache_clear()
+    for factory in (
+        get_storage,
+        get_catalog_xlsx_parser,
+        get_catalog_repository,
+        get_catalog_service,
+    ):
+        factory.cache_clear()
     yield
-    get_storage.cache_clear()
+    for factory in (
+        get_storage,
+        get_catalog_xlsx_parser,
+        get_catalog_repository,
+        get_catalog_service,
+    ):
+        factory.cache_clear()
 
 
 @pytest.fixture
@@ -88,6 +107,17 @@ def test_app_config(tmp_path: Path) -> AppConfig:
             use_tls=False,
             use_ssl=False,
             default_from="noreply@test.local",
+            _env_file=(),
+        ),
+        storage=StorageSettings(
+            cache_dir=tmp_path / "cache",
+            _env_file=(),
+        ),
+        catalog=CatalogSettings(
+            template_path=tmp_path
+            / "assets"
+            / "templates_xlsx"
+            / "price_master_template.xlsx",
             _env_file=(),
         ),
     )

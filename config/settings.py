@@ -158,7 +158,13 @@ PRICE_TEMPLATE_PATH = (
     BASE_DIR / "assets" / "templates_xlsx" / "price_master_template.xlsx"
 )
 STORAGE_CACHE_DIR = config.django.storage_cache_dir
-PRICE_XLSX_FILENAME = "price.xlsx"
+
+# Тонкий проброс доменных границ из AppConfig (test-seam для override_settings, ADR-008)
+STORAGE_CACHE_DIR = config.storage.cache_dir
+PRICE_TEMPLATE_PATH = config.catalog.template_path
+PRICE_XLSX_FILENAME = config.catalog.price_filename
+CATALOG_XLSX_MAX_UPLOAD_BYTES = config.catalog.max_upload_bytes
+CATALOG_XLSX_MAX_UNCOMPRESSED_BYTES = config.catalog.max_uncompressed_bytes
 
 LOGGING = {
     "version": 1,
