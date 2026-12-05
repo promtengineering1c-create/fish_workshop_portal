@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TypeAlias
 
-RowError = tuple[int | None, str]
+RowError: TypeAlias = tuple[int | None, str]
 
 
 def _format_row_errors(
