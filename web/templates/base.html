@@ -1,21 +1,36 @@
-<!-- Базовый макет страницы с подключением HTMX, Alpine.js и виджета Yandex SmartCaptcha.-->
+{# Базовый макет страницы (локальные HTMX/Alpine.js; SmartCaptcha подключается точечно в extra_head). 
 {% load static %}
 <!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Цех рыбопереработки{% endblock %}</title>
+    <title>{% block title %}Уральская рыба — цех рыбопереработки в Нижнем Тагиле{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}Цех рыбопереработки «Уральская рыба» в Нижнем Тагиле. Актуальный прайс-лист, розничный магазин на ул. Газетной, 95, выездная торговля и мелкий опт.{% endblock %}">
+    {% block meta_robots %}{% endblock %}
+
+    {% block canonical %}
+        {% if request %}
+            <link rel="canonical" href="https://uralsfish.ru{{ request.path }}">
+        {% endif %}
+    {% endblock %}
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="ru_RU">
+    <meta property="og:site_name" content="Уральская рыба">
+    <meta property="og:title" content="{% block og_title %}Уральская рыба — цех рыбопереработки в Нижнем Тагиле{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}Свежая, солёная и копчёная рыба от производителя. Актуальный прайс-лист и адрес магазина в Нижнем Тагиле.{% endblock %}">
+    {% if request %}
+        <meta property="og:url" content="https://uralsfish.ru{{ request.path }}">
+    {% endif %}
 
     <!-- Стили -->
     <link rel="stylesheet" href="{% static 'css/main.css' %}">
 
-    <!-- HTMX -->
-    <script src="https://unpkg.com/htmx.org@2.0.3" defer></script>
-    <!-- Alpine.js -->
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
-    <!-- Yandex SmartCaptcha (Релиз 1.0 / Этап 7) -->
-    <script src="https://smartcaptcha.yandexcloud.net/captcha.js" defer></script>
+    <!-- Локальные вендорные скрипты (HTMX 2.0.3, Alpine.js 3.14.3) -->
+    <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
+    <script src="{% static 'js/vendor/alpine.min.js' %}" defer></script>
 
     {% block extra_head %}{% endblock %}
 </head>
@@ -44,7 +59,7 @@
 
     <footer>
         <!-- TBD: Контактная информация, ссылки на документы и отписку -->
-        <p>&copy; {% now "Y" %} Цех рыбопереработки</p>
+        <p>&copy; {% now "Y" %} ИП Зайцев Константин Валентинович</p>
     </footer>
 
     {% block extra_body %}{% endblock %}

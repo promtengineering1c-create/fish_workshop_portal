@@ -2,18 +2,25 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Витрина - Цех рыбопереработки{% endblock %}
+{% block title %}Уральская рыба (ИП Зайцев К.В.) — цех рыбопереработки в Нижнем Тагиле: прайс-лист, магазин, опт{% endblock %}
+
+{% block meta_robots %}
+    {% if q %}<meta name="robots" content="noindex, follow">{% endif %}
+{% endblock %}
 
 {% block content %}
 <section class="hero-section">
-    <h1>УРАЛЬСКАЯ РЫБА</h1>
-    <p class="hero-subtitle">Свежая продукция рыбопереработки</p>
+    <h1>
+        УРАЛЬСКАЯ РЫБА
+        <span class="hero-legal">(ИП Зайцев К.В.) — цех рыбопереработки в Нижнем Тагиле</span>
+    </h1>
+    <p class="hero-subtitle">Солёная и копчёная рыба напрямую от производителя</p>
     <p class="hero-address">Нижний Тагил, ул. Газетная, д. 95 (рядом с «Монеткой»)</p>
 </section>
 
-<section class="price-section">
+<section class="price-section" id="price">
     <div class="price-header">
-        <h2>Актуальный прайс-лист</h2>
+        <h2>Актуальный прайс-лист на рыбную продукцию</h2>
         {% if showcase.actual_date %}
             <p class="price-actual-date">
                 Актуально на {{ showcase.actual_date|date:"d.m.Y" }}
@@ -55,8 +62,8 @@
     </div>
 </section>
 
-<section class="info-section">
-    <h2>Схема проезда</h2>
+<section class="info-section" id="map">
+    <h2>Магазин «Уральская рыба» — схема проезда</h2>
     <p class="info-address">Нижний Тагил, ул. Газетная, д. 95 — рядом с «Монеткой».</p>
 
     {% if map_embed_url %}
@@ -85,9 +92,42 @@
     {% endif %}
 </section>
 
-<section class="schedule-section">
-    <h2>График выездной торговли</h2>
+<section class="schedule-section" id="schedule">
+    <h2>График выездной торговли рыбой</h2>
     <!-- TBD(depends: stage 3): Рендеринг таблицы графика из модели MobileTradeSchedule -->
     <p>Временно недоступен.</p>
 </section>
+
+<section class="about-section" id="about">
+    <h2>О цехе рыбопереработки «Уральская рыба» (ИП Зайцев К.В.)</h2>
+    <p>
+        Собственный цех рыбопереработки в Нижнем Тагиле. Выпускаем и реализуем рыбную продукцию
+        без посредников — в розницу в фирменном магазине на ул. Газетной, д. 95 (рядом с «Монеткой»),
+        на точках выездной торговли, а также под коллективные и мелкооптовые заказы.
+    </p>
+    <ul class="about-list">
+        <li>Регулярный ассортимент: солёная, пряного посола, вяленая и копчёная рыба, пресервы.</li>
+        <li>Актуальный прайс-лист обновляется напрямую из учётной системы цеха.</li>
+        <li>Работаем с розничными покупателями, совместными покупками и мелким оптом.</li>
+    </ul>
+</section>
+
+<script type="application/ldjson">
+{
+  "@context": "https://schema.org",
+  "@type": "GroceryStore",
+  "name": "Уральская рыба",
+  "legalName": "ИП Зайцев",
+  "alternateName": ["Цех рыбопереработки Уральская рыба", "Уральская рыба ИП Зайцев К.В."],
+  "url": "https://uralsfish.ru/",
+  "description": "Цех рыбопереработки и розничный магазин рыбы в Нижнем Тагиле. Свежая, солёная и копчёная продукция от производителя.",
+  "address": {
+    "@type": "PostalAddress",
+    "addressCountry": "RU",
+    "addressRegion": "Свердловская область",
+    "addressLocality": "Нижний Тагил",
+    "streetAddress": "ул. Газетная, д. 95"
+  }
+}
+</script>
 {% endblock %}

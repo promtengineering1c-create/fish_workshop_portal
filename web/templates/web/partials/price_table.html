@@ -17,7 +17,7 @@
     {% endif %}
 
     <div class="price-table-wrap">
-        <table class="price-table">
+        <table class="price-table" aria-label="Прайс-лист продукции Уральская рыба">
             <thead>
                 <tr>
                     <th scope="col" class="col-sku">Артикул</th>
@@ -40,11 +40,21 @@
                     {% endif %}
 
                     {% for item in group.items %}
-                        <tr>
+                        <tr itemscope itemtype="https://schema.org/Product">
                             <td class="col-sku">{{ item.sku }}</td>
-                            <td class="col-name">{{ item.name }}</td>
+                            <td class="col-name">
+                                <span itemprop="name">{{ item.name }}</span>
+                                <meta itemprop="sku" content="{{ item.sku }}">
+                                {% if group.category %}<meta itemprop="category" content="{{ group.category }}">{% endif %}
+                            </td>
                             <td class="col-unit">{{ item.unit }}</td>
-                            <td class="col-price">{{ item.price|floatformat:2 }}</td>
+                            <td class="col-price" itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+                                <meta itemprop="price" content="{{ item.price|stringformat:'.2f' }}">
+                                <meta itemprop="priceCurrency" content="RUB">
+                                <link itemprop="availability" href="https://schema.org/InStock">
+                                <link itemprop="url" href="https://uralsfish.ru/#price">
+                                {{ item.price|floatformat:2 }}
+                            </td>
                         </tr>
                     {% endfor %}
                 {% endfor %}

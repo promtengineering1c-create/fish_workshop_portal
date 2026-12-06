@@ -842,7 +842,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
-CODE_REF="0.1.7"
+CODE_REF="0.1.8"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1442,7 +1442,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
 IMAGES_METHOD="build"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1776,7 +1776,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 MIGRATION_MODE="update"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 IMAGES_METHOD="build"
 ENABLE_WORKER="0"
 
@@ -1923,7 +1923,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 ENABLE_WORKER="0"
 
 check_vars() {
@@ -2026,7 +2026,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2205,7 +2205,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 ENABLE_WORKER="0"
 MIGRATION_MODE="update"
 
@@ -2292,7 +2292,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 MIGRATION_MODE="update"
 
 check_vars() {
@@ -2430,7 +2430,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.7"
+APP_IMAGE_TAG="0.1.8"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
