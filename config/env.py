@@ -23,7 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 _ALLOWED_ENV_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
 )
-ALLOWED_YANDEX_HOSTS = frozenset({"yandex.ru", "yandex.com"})
+_ALLOWED_YANDEX_HOSTS = frozenset({"yandex.ru", "yandex.com"})
 
 NonEmptyStr = Annotated[
     str,
