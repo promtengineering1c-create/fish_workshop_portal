@@ -1,5 +1,5 @@
 """
-Каскадная загрузка окружения (.env.development / .env) и изолированные классы BaseSettings по инфраструктурным границам (Django, Database, Redis, Security, Exchange, Captcha, Smtp, Storage, Catalog), объединенные в агрегатор AppConfig.
+Каскадная загрузка окружения (.env.development / .env) и изолированные классы BaseSettings по инфраструктурным границам (Django, Database, Redis, Security, Exchange, Captcha, Smtp, Storage, Catalog, Map), объединенные в агрегатор AppConfig.
 """
 
 from functools import lru_cache
@@ -23,6 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 _ALLOWED_ENV_CHARS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
 )
+ALLOWED_YANDEX_HOSTS = frozenset({"yandex.ru", "yandex.com"})
 
 NonEmptyStr = Annotated[
     str,
@@ -39,7 +40,14 @@ NonEmptySecretStr = Annotated[
     Field(min_length=1),
 ]
 Port = Annotated[int, Field(ge=1, le=65535)]
-
+OptionalStrippedStr = Annotated[
+    str | None,
+    BeforeValidator(
+        lambda v: None
+        if isinstance(v, str) and not v.strip()
+        else (v.strip() if isinstance(v, str) else v)
+    ),
+]
 
 class _BaseDomainSettings(BaseSettings):
     """Базовый неизменяемый класс доменных настроек с динамическим подключением .env."""
@@ -220,6 +228,44 @@ class CatalogSettings(_BaseDomainSettings):
         return self
 
 
+class MapSettings(_BaseDomainSettings):
+    model_config = SettingsConfigDict(env_prefix="MAP_")
+
+    embed_url: OptionalStrippedStr = None
+    route_url: OptionalStrippedStr = None
+
+    @staticmethod
+    def _validate_yandex_url(value: str | None, *, path_prefix: str, env_var: str) -> str | None:
+        if value is None:
+            return None
+        try:
+            parsed = urlsplit(value)
+            _ = parsed.port
+            if (
+                parsed.scheme != "https"
+                or parsed.hostname not in _ALLOWED_YANDEX_HOSTS
+                or parsed.username is not None
+                or parsed.password is not None
+                or not parsed.path.startswith(path_prefix)
+            ):
+                raise ValueError
+        except ValueError:
+            raise ValueError(
+                f"{env_var} must be a valid https://yandex.ru{path_prefix}... URL"
+            ) from None
+        return value
+
+    @field_validator("embed_url")
+    @classmethod
+    def validate_embed_url(cls, value: str | None) -> str | None:
+        return cls._validate_yandex_url(value, path_prefix="/map-widget/", env_var="MAP_EMBED_URL")
+
+    @field_validator("route_url")
+    @classmethod
+    def validate_route_url(cls, value: str | None) -> str | None:
+        return cls._validate_yandex_url(value, path_prefix="/maps", env_var="MAP_ROUTE_URL")
+
+
 class AppConfig:
     """Неизменяемый агрегатор доменных конфигураций с однократным разрешением каскада .env."""
 
@@ -233,6 +279,7 @@ class AppConfig:
         "smtp",
         "storage",
         "catalog",
+        "map",
     )
 
     def __init__(
@@ -248,6 +295,7 @@ class AppConfig:
         smtp: SmtpSettings | None = None,
         storage: StorageSettings | None = None,
         catalog: CatalogSettings | None = None,
+        map: MapSettings | None = None,
     ) -> None:
         env_files = _env_files(base_dir)
         object.__setattr__(
@@ -321,6 +369,11 @@ class AppConfig:
                 }
             )
         object.__setattr__(self, "catalog", resolved_catalog)
+        object.__setattr__(
+            self,
+            "map",
+            map if map is not None else MapSettings(_env_file=env_files),
+        )
 
     def __setattr__(self, name: str, value: Any) -> None:
         raise AttributeError("AppConfig is immutable")

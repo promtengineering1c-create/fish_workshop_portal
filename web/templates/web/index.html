@@ -7,21 +7,22 @@
 {% block content %}
 <section class="hero-section">
     <h1>УРАЛЬСКАЯ РЫБА</h1>
-    <h1>Свежая продукция рыбопереработки</h1>
-    <p>Наша точка расположена Нижний Тагил, ул. Газетная, д. 95</p>
+    <p class="hero-subtitle">Свежая продукция рыбопереработки</p>
++    <p class="hero-address">Нижний Тагил, ул. Газетная, д. 95 (рядом с «Монеткой»)</p>
 </section>
 
 <section class="price-section">
-    <h2>Актуальный прайс-лист</h2>
-
-    {% if showcase.actual_date %}
-        <p class="price-actual-date">
-            Актуально на {{ showcase.actual_date|date:"d.m.Y" }}
-        </p>
-    {% endif %}
+    <div class="price-header">
+        <h2>Актуальный прайс-лист</h2>
+        {% if showcase.actual_date %}
+            <p class="price-actual-date">
+                Актуально на {{ showcase.actual_date|date:"d.m.Y" }}
+            </p>
+        {% endif %}
+    </div>
 
     {% if price_download_available %}
-        <div class="action-buttons" style="margin: 1.5rem 0;">
+        <div class="action-buttons">
             <a href="{% url 'web:price_download' %}" class="btn btn-primary" download>
                 Скачать прайс (.xlsx)
             </a>
@@ -33,7 +34,7 @@
 
     {% if showcase.unfiltered_count > 0 %}
         <!-- На Этапе 6 к форме добавляются hx-get, hx-target="#price-table", hx-push-url="true" без изменения backend -->
-        <form method="get" action="" class="price-search-form" role="search" style="margin: 1rem 0;">
+        <form method="get" action="" class="price-search-form" role="search">
             <input
                 type="search"
                 name="q"
@@ -42,9 +43,9 @@
                 placeholder="Поиск по наименованию..."
                 aria-label="Поиск по наименованию"
             >
-            <button type="submit">Найти</button>
+            <button type="submit" class="btn btn-secondary">Найти</button>
             {% if q %}
-                <a href="{{ request.path }}">Сбросить</a>
+                <a href="{{ request.path }}" class="btn btn-link">Сбросить</a>
             {% endif %}
         </form>
     {% endif %}
@@ -56,10 +57,32 @@
 
 <section class="info-section">
     <h2>Схема проезда</h2>
-    <!-- stub: interactive Yandex/2GIS map widget goes here -->
-    <div class="map-container" style="background: #eee; padding: 2rem; text-align: center; margin-bottom: 2rem;">
-        [ Интерактивная карта ]
-    </div>
+    <p class="info-address">Нижний Тагил, ул. Газетная, д. 95 — рядом с «Монеткой».</p>
+
+    {% if map_embed_url %}
+        <div class="map-container">
+            <iframe
+                src="{{ map_embed_url }}"
+                title="Схема проезда: Нижний Тагил, ул. Газетная, д. 95"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                allowfullscreen
+            ></iframe>
+        </div>
+    {% endif %}
+
+    {% if map_route_url %}
+        <p class="map-actions">
+            <a
+                href="{{ map_route_url }}"
+                class="btn btn-secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                Построить маршрут в Яндекс Картах
+            </a>
+        </p>
+    {% endif %}
 </section>
 
 <section class="schedule-section">

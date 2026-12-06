@@ -21,15 +21,15 @@ class IndexView(TemplateView):
         context = super().get_context_data(**kwargs)
         storage = get_storage()
 
-        q = self.request.GET.get("q", "").strip()
-        context["search_query"] = q  # сверить имя переменной с шаблоном (q / search_query)
-        context["showcase"] = get_catalog_service().get_showcase(search=q or None)
+        q = self.request.GET.get("q", "").strip()[:_MAX_SEARCH_QUERY_LEN]
         
         context["showcase"] = get_catalog_service().get_showcase(search=q or None)
         context["price_download_available"] = storage.exists(
             settings.PRICE_XLSX_FILENAME
         )
         context["q"] = q
+        context["map_embed_url"] = settings.MAP_EMBED_URL
+        context["map_route_url"] = settings.MAP_ROUTE_URL
 
         # TBD(depends: stage 3): График выездной торговли MobileTradeSchedule.
         return context

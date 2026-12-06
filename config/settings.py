@@ -160,6 +160,8 @@ PRICE_TEMPLATE_PATH = config.catalog.template_path
 PRICE_XLSX_FILENAME = config.catalog.price_filename
 CATALOG_XLSX_MAX_UPLOAD_BYTES = config.catalog.max_upload_bytes
 CATALOG_XLSX_MAX_UNCOMPRESSED_BYTES = config.catalog.max_uncompressed_bytes
+MAP_EMBED_URL = config.map.embed_url
+MAP_ROUTE_URL = config.map.route_url
 
 LOGGING = {
     "version": 1,

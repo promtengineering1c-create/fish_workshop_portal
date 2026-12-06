@@ -3,11 +3,14 @@
     /* Основная палитра */
     --color-primary: #0056b3;
     --color-primary-hover: #004494;
+    --color-primary-soft: #eef5fc;
     --color-background: #f8f9fa;
     --color-surface: #ffffff;
     --color-text: #212529;
     --color-text-muted: #6c757d;
     --color-border: #dee2e6;
+    --color-row-alt: #f8fafc;
+    --color-row-hover: #f1f6fb;
     
     /* Сообщения / Статусы */
     --color-success: #198754;
@@ -76,6 +79,20 @@ section {
 
 .hero-section h1 {
     color: white;
+    margin-bottom: var(--spacing-sm);
+}
+
+.hero-subtitle {
+    font-size: 1.15rem;
+    font-weight: 500;
+    opacity: 0.95;
+    margin-bottom: var(--spacing-sm);
+}
+
+.hero-address {
+    font-size: 0.95rem;
+    opacity: 0.88;
+    margin-bottom: 0;
 }
 
 /* Кнопки */
@@ -102,6 +119,199 @@ section {
 .btn-primary:hover {
     background-color: var(--color-primary-hover);
     border-color: var(--color-primary-hover);
+}
+
+.btn-secondary {
+    color: var(--color-primary);
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+}
+
+.btn-secondary:hover {
+    background-color: var(--color-primary-soft);
+    border-color: var(--color-primary);
+}
+
+.btn-link {
+    color: var(--color-text-muted);
+    background-color: transparent;
+    padding-left: var(--spacing-sm);
+    padding-right: var(--spacing-sm);
+}
+
+.btn-link:hover {
+    color: var(--color-text);
+}
+
+/* Прайс-лист: шапка и поиск */
+.price-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-md);
+}
+
+.price-header h2 {
+    margin-bottom: 0;
+}
+
+.price-actual-date {
+    margin-bottom: 0;
+    padding: 0.2rem 0.7rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+    border: 1px solid #cce0f5;
+    border-radius: 999px;
+}
+
+.action-buttons {
+    margin-bottom: var(--spacing-md);
+}
+
+.price-search-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-md);
+}
+
+.price-search-form input[type="search"] {
+    flex: 1 1 240px;
+    padding: 0.5rem 0.85rem;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+}
+
+.price-search-form input[type="search"]:focus {
+    outline: 2px solid rgba(0, 86, 179, 0.22);
+    border-color: var(--color-primary);
+}
+
+.price-search-summary {
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+    margin-bottom: var(--spacing-sm);
+}
+
+.price-empty-search {
+    padding: var(--spacing-md);
+    text-align: center;
+    color: var(--color-text-muted);
+    background-color: var(--color-row-alt);
+    border: 1px dashed var(--color-border);
+    border-radius: var(--border-radius);
+    margin-bottom: 0;
+}
+
+/* Таблица прайса */
+.price-table-wrap {
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+    overflow-x: auto;
+    background-color: var(--color-surface);
+}
+
+.price-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.price-table .col-sku {
+    display: none;
+}
+
+.price-table thead th {
+    padding: 0.7rem 0.9rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    color: white;
+    background-color: var(--color-primary);
+}
+
+.price-table th.col-unit,
+.price-table td.col-unit {
+    width: 4.5rem;
+    text-align: center;
+    white-space: nowrap;
+    color: var(--color-text-muted);
+}
+
+.price-table th.col-price,
+.price-table td.col-price {
+    width: 7.5rem;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.price-table td.col-price {
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.price-table tbody tr.group-header th {
+    padding: 0.55rem 0.9rem;
+    font-size: 0.9rem;
+    font-weight: 700;
+    text-align: left;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+    border-top: 1px solid var(--color-border);
+    border-bottom: 1px solid #cce0f5;
+}
+
+.price-table tbody td {
+    padding: 0.6rem 0.9rem;
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: middle;
+}
+
+.price-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.price-table tbody tr:not(.group-header):nth-child(even) {
+    background-color: var(--color-row-alt);
+}
+
+.price-table tbody tr:not(.group-header):hover {
+    background-color: var(--color-row-hover);
+}
+
+/* Схема проезда и карта */
+.map-container {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 320px;
+    margin-bottom: var(--spacing-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+    overflow: hidden;
+    background-color: var(--color-row-alt);
+}
+
+.map-container iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+}
+
+.map-actions {
+    margin-bottom: 0;
 }
 
 /* Алерт / Сообщения */
@@ -163,5 +373,31 @@ footer {
     
     section {
         padding: var(--spacing-md);
+    }
+        
+    .map-container {
+        min-height: 280px;
+    }
+}
+
+@media (max-width: 480px) {
+    .price-table {
+        font-size: 0.875rem;
+    }
+
+    .price-table thead th,
+    .price-table tbody tr.group-header th,
+    .price-table tbody td {
+        padding: 0.5rem 0.6rem;
+    }
+
+    .price-table th.col-unit,
+    .price-table td.col-unit {
+        width: 3.2rem;
+    }
+
+    .price-table th.col-price,
+    .price-table td.col-price {
+        width: 5.75rem;
     }
 }
