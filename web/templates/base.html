@@ -1,4 +1,4 @@
-{# Базовый макет страницы (локальные HTMX/Alpine.js; SmartCaptcha подключается точечно в extra_head). 
+{# Базовый макет страницы (локальные HTMX/Alpine.js; SmartCaptcha подключается точечно в extra_head #) 
 {% load static %}
 <!DOCTYPE html>
 <html lang="ru">
@@ -28,13 +28,15 @@
     <!-- Стили -->
     <link rel="stylesheet" href="{% static 'css/main.css' %}">
 
-    <!-- Локальные вендорные скрипты (HTMX 2.0.3, Alpine.js 3.14.3) -->
-    <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
-    <script src="{% static 'js/vendor/alpine.min.js' %}" defer></script>
+    {% comment "TBD(depends: stage 6): раскомментировать при подключении интерактивного поиска" %}
+        <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
+        <script src="{% static 'js/vendor/alpine.min.js' %}" defer></script>
+    {% endcomment %}
 
     {% block extra_head %}{% endblock %}
 </head>
-<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+{# TBD(depends: stage 7): вернуть hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' при появлении HTMX POST-форм #}
+<body>
     
     <header>
         <!-- TBD(depends: stages 7-8): Навигационная панель, кнопки входа/регистрации и состояние профиля подписчика -->

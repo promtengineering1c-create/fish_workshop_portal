@@ -9,6 +9,33 @@ import pytest
 from config import settings
 from integrations.storage.local_fs import LocalFileSystemStorage
 
+import json
+import re
+
+SCRIPT_BLOCK_RE = re.compile(r"<script\b([^>]*)>(.*?)</script>", re.IGNORECASE | re.DOTALL)
+SCRIPT_OPEN_RE = re.compile(r"<script\b", re.IGNORECASE)
+JSON_LD_TYPE_RE = re.compile(r"""\btype\s*=\s*["']application/ld\+json["']""", re.IGNORECASE)
+SRC_ATTR_RE = re.compile(r"\bsrc\s*=", re.IGNORECASE)
+
+
+@pytest.mark.django_db
+def test_index_has_no_csrf_cookie_or_executable_scripts(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "csrftoken" not in response.cookies
+    assert "cookie" not in response.get("Vary", "").lower()
+
+    html = response.content.decode("utf-8")
+    scripts = SCRIPT_BLOCK_RE.findall(html)
+    assert len(scripts) == len(SCRIPT_OPEN_RE.findall(html))
+    assert scripts, "Expected JSON-LD block on index"
+
+    for attrs, body in scripts:
+        assert not SRC_ATTR_RE.search(attrs), f"Disallowed external script: <script{attrs}>"
+        assert JSON_LD_TYPE_RE.search(attrs), f"Disallowed executable script: <script{attrs}>"
+        payload = json.loads(body)
+        assert payload.get("@context") == "https://schema.org"
+
 
 @pytest.fixture
 def client() -> Client:

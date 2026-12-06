@@ -1,0 +1,6 @@
+# Формат: <filename> <version> <sha256> <url>
+# Политика: вендорные JS коммитятся в web/static/js/vendor/; этот файл — audit trail и fail-closed источник хэшей.
+# При обновлении версии: взять ожидаемый SHA-256 из релиза/npm, обновить строку и запустить scripts/update_vendor_js.sh.
+
+htmx.min.js   2.0.3  491955cd1810747d7d7b9ccb936400afb760e06d25d53e4572b64b6563b2784e    https://unpkg.com/htmx.org@2.0.3/dist/htmx.min.js
+alpine.min.js 3.14.3 689f513978d11d69f4d33794f7296c9a586a2e55de79bb447cddbc3f474f9f07 https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js
