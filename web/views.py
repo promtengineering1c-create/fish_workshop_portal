@@ -12,6 +12,9 @@ from django.views.generic import TemplateView
 from config.container import get_catalog_service, get_storage
 
 _MAX_SEARCH_QUERY_LEN = 100
+XLSX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
 
 
 class IndexView(TemplateView):
@@ -40,16 +43,22 @@ def price_download_view(request: HttpRequest) -> FileResponse:
     Тонкий контроллер прямой отдачи актуального кэша прайса.
     """
     storage = get_storage()
-    if not storage.exists(settings.PRICE_XLSX_FILENAME):
-        raise Http404("Прайс-лист временно недоступен или находится в процессе сборки.")
+    try:
+        data = storage.load(settings.PRICE_XLSX_FILENAME)
+    except FileNotFoundError as exc:
+        raise Http404(
+            "Прайс-лист временно недоступен или находится в процессе сборки."
+        ) from exc
 
-    data = storage.load(settings.PRICE_XLSX_FILENAME)
-    
-    return FileResponse(
+     response = FileResponse(
         io.BytesIO(data),
         as_attachment=True,
         filename="price_list.xlsx",
+        content_type=_XLSX_CONTENT_TYPE,
     )
+
+    response["Cache-Control"] = "no-cache"
+    return response
 
 # TBD(depends: stages 7-8): Контроллеры разовой отправки прайса на Email (HTMX),
 # 3-шагового онбординга подписки, регистрации, входа и сброса пароля будут 

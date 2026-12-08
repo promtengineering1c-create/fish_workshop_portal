@@ -1,7 +1,7 @@
 """
 Прикладной сервис управления плоским каталогом Product:
 - валидация и импорт из .xlsx (I/O и парсинг строго до transaction.atomic());
-- транспортно-независимая транзакционная замена слепка (Этап 2 и PRICE_SYNC Этапа 4);
+- транспортно-независимая транзакционная замена слепка и синхронная пересборка price.xlsx (Этапы 2, 4 и PRICE_SYNC Этапа 12);
 - сборка сгруппированного среза витрины для web-слоя.
 """
 
@@ -30,6 +30,7 @@ from core.exceptions import (
 from core.interfaces import ICatalogXlsxParser
 from db.catalog.models import Product
 from db.catalog.repositories import CatalogRepository
+from services.xlsx_generator import XlsxPriceGenerator
 
 _MAX_SKU_LEN = 64
 _MAX_NAME_LEN = 255
@@ -47,12 +48,14 @@ class CatalogService:
         *,
         repository: CatalogRepository,
         parser: ICatalogXlsxParser,
+        price_generator: XlsxPriceGenerator,
         max_upload_bytes: int,
     ) -> None:
         if max_upload_bytes <= 0:
             raise ValueError("max_upload_bytes должен быть положительным.")
         self._repository = repository
         self._parser = parser
+        self._price_generator = price_generator
         self._max_upload_bytes = max_upload_bytes
 
     def import_from_xlsx(self, stream: BinaryIO) -> CatalogSyncResult:
@@ -66,13 +69,18 @@ class CatalogService:
 
     def sync_catalog(self, items: Sequence[CatalogItem]) -> CatalogSyncResult:
         """
-        Валидирует слепок каталога и атомарно заменяет таблицу Product.
-        Единая точка входа для ручного импорта .xlsx (Этап 2) и PRICE_SYNC (Этап 4).
+        Валидирует слепок каталога, рендерит price.xlsx вне транзакции БД и
+        атомарно заменяет таблицу Product вместе с публикацией кэша под единым
+        pg_advisory_xact_lock (Этап 4 и PRICE_SYNC Этапа 12).
         """
         if not items:
             raise EmptyCatalogError("Слепок каталога не содержит товарных позиций.")
 
         warnings = self._validate_items(items)
+        actual_date = max(item.price_date for item in items)
+
+        # CPU-рендеринг .xlsx выполняется до открытия транзакции и захвата лока БД
+        price_bytes = self._price_generator.render_items(items, actual_date)
 
         products = [
             Product(
@@ -89,8 +97,8 @@ class CatalogService:
 
         with transaction.atomic():
             imported_count = self._repository.replace_all(products)
+            self._price_generator.publish_bytes(price_bytes)
 
-        actual_date = max(item.price_date for item in items)
         return CatalogSyncResult(
             imported_count=imported_count,
             actual_date=actual_date,

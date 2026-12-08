@@ -1,6 +1,6 @@
 """
 Протоколы и ABC-интерфейсы для внешних зависимостей: IStorage (save/load/delete/exists),
-ICatalogXlsxParser, ICaptchaProvider, IMailer, IExchangeGateway, IChannelAdapter
+ICatalogXlsxParser, IXlsxRenderer, ICaptchaProvider, IMailer, IExchangeGateway, IChannelAdapter
 (задел под бот MAX в Релизе 1.2).
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import BinaryIO
 
-from core.dto import CatalogItem
+from core.dto import CatalogItem, PriceDocument
 
 
 class IStorage(ABC):
@@ -44,3 +44,14 @@ class ICatalogXlsxParser(ABC):
     @abstractmethod
     def parse(self, stream: BinaryIO) -> list[CatalogItem]:
         """Разбирает seekable-поток .xlsx в список CatalogItem в исходном порядке строк."""
+
+
+class IXlsxRenderer(ABC):
+    """
+    Интерфейс адаптера генерации розничного .xlsx прайс-листа из PriceDocument.
+    Изолирует прикладные сервисы от openpyxl и структуры мастер-шаблона (ADR-001, ADR-006).
+    """
+
+    @abstractmethod
+    def render(self, document: PriceDocument) -> bytes:
+        """Рендерит PriceDocument в готовый бинарный .xlsx-файл."""

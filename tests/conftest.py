@@ -13,6 +13,8 @@ from config.container import (
     get_catalog_service,
     get_catalog_xlsx_parser,
     get_storage,
+    get_xlsx_price_generator,
+    get_xlsx_renderer,
 )
 from config.env import (
     AppConfig,
@@ -32,20 +34,18 @@ from integrations.storage.local_fs import LocalFileSystemStorage
 
 @pytest.fixture(autouse=True)
 def reset_container_cache() -> Generator[None, None, None]:
-    for factory in (
+    factories = (
         get_storage,
         get_catalog_xlsx_parser,
+        et_xlsx_renderer,
         get_catalog_repository,
         get_catalog_service,
-    ):
+        get_xlsx_price_generator,
+   )
+    for factory in factories:
         factory.cache_clear()
     yield
-    for factory in (
-        get_storage,
-        get_catalog_xlsx_parser,
-        get_catalog_repository,
-        get_catalog_service,
-    ):
+    for factory in factories:
         factory.cache_clear()
 
 

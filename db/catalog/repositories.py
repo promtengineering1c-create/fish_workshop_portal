@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from django.db import connection
+from django.db.models import Max
 
 from db.catalog.models import Product
 
@@ -15,6 +16,23 @@ class CatalogRepository:
     """Операции чтения и транзакционной перезаписи таблицы Product."""
 
     _REPLACE_LOCK_KEY: int = 842_001
+
+    def acquire_catalog_lock(self) -> None:
+        """
+        Захватывает транзакционный advisory-лок каталога на PostgreSQL.
+        Сериализует пары «перезапись Product  запись price.xlsx» между репликами web и CLI.
+        """
+        if not connection.in_atomic_block:
+            raise RuntimeError(
+                "CatalogRepository.acquire_catalog_lock() должен вызываться внутри transaction.atomic()."
+            )
+
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(%s)",
+                    [self._REPLACE_LOCK_KEY],
+                )
 
     def replace_all(self, products: Sequence[Product]) -> int:
         """
@@ -26,13 +44,7 @@ class CatalogRepository:
                 "CatalogRepository.replace_all() должен вызываться внутри transaction.atomic()."
             )
 
-        if connection.vendor == "postgresql":
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT pg_advisory_xact_lock(%s)",
-                    [self._REPLACE_LOCK_KEY],
-                )
-
+        self.acquire_catalog_lock()
         Product.objects.all().delete()
         created = Product.objects.bulk_create(products, batch_size=1000)
         return len(created)
@@ -40,4 +52,8 @@ class CatalogRepository:
     def list_all(self) -> list[Product]:
         """Возвращает все позиции прайса в исходном порядке загрузки."""
         return list(Product.objects.order_by("sort_order", "id"))
+
+    def get_max_id(self) -> int | None:
+        """Возвращает монотонный маркер версии текущего слепка MAX(Product.id)."""
+        return Product.objects.aggregate(max_id=Max("id"))["max_id"]
 

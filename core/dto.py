@@ -13,7 +13,7 @@ from decimal import Decimal
 class CatalogItem:
     """
     Строка плоского слепка прайс-листа.
-    Единый контракт для ручного импорта .xlsx (Этап 2) и JSON-пакета PRICE_SYNC (Этап 4).
+    Единый контракт для ручного импорта .xlsx (Этап 2) и JSON-пакета PRICE_SYNC (Этап 12).
     """
 
     price_date: date
@@ -50,3 +50,14 @@ class CatalogShowcase:
     groups: tuple[CatalogGroup, ...]
     total_count: int
     unfiltered_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class PriceDocument:
+    """
+    Неизменяемый срез данных для генерации розничного прайс-листа (.xlsx).
+    Изолирует рендерер от веб-полей витрины и гарантирует наличие даты актуальности (ADR-006).
+    """
+
+    actual_date: date
+    groups: tuple[CatalogGroup, ...]

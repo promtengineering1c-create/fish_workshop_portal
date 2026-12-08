@@ -3,7 +3,7 @@
 - read-only просмотр списка и карточек (ручные правки запрещены, т.к. replace_all()
   перезаписывает таблицу целиком);
 - кастомный маршрут import-xlsx/ для ручной загрузки слепка .xlsx (основной канал
-  на Этапах 2–3, аварийный admin-fallback с Этапа 4, ADR-001).
+  на Этапах 2–11, аварийный admin-fallback с Этапа 12, ADR-001).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from core.exceptions import (
     CatalogParseError,
     CatalogValidationError,
     EmptyCatalogError,
+    PriceRenderError,
     RowError,
 )
 from db.catalog.models import Product
@@ -151,6 +152,16 @@ class ProductAdmin(admin.ModelAdmin):
                         exc,
                     )
                     form.add_error("file", str(exc))
+                except (PriceRenderError, OSError) as exc:
+                    logger.exception(
+                        "Admin XLSX import aborted during price.xlsx generation/save by %s",
+                        actor,
+                    )
+                    form.add_error(
+                        None,
+                        "Не удалось сформировать или сохранить файл прайс-листа (.xlsx); "
+                        f"изменения каталога отменены. Детали: {exc}",
+                    )    
                 except (CatalogParseError, CatalogValidationError) as exc:
                     logger.warning(
                         "Admin XLSX import failed (%s, %d error(s)) by %s: %s",
@@ -177,6 +188,7 @@ class ProductAdmin(admin.ModelAdmin):
                     messages.success(
                         request,
                         f"Импортировано позиций: {result.imported_count}. "
+                        "Файл прайс-листа (.xlsx) обновлён. "
                         f"Дата актуальности прайса: {result.actual_date.isoformat()}.",
                     )
 

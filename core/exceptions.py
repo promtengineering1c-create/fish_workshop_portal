@@ -40,6 +40,14 @@ class PriceNotAvailableError(FishWorkshopError):
     """Возбуждается при попытке отдачи или скачивания отсутствующего кэша прайса."""
 
 
+class PriceRenderError(FishWorkshopError):
+    """Ошибка генерации файла прайс-листа .xlsx (отсутствующий/поврежденный шаблон, маркеры, сбой openpyxl)."""
+
+
+ class CatalogImportError(FishWorkshopError):
+     """Базовое исключение ошибок загрузки, разбора и валидации каталога."""    
+
+
 class CatalogImportError(FishWorkshopError):
     """Базовое исключение ошибок загрузки, разбора и валидации каталога."""
 
@@ -77,7 +85,7 @@ class CatalogParseError(CatalogImportError):
 class CatalogValidationError(CatalogImportError):
     """
     Нарушение доменных инвариантов каталога в прикладном сервисе (единообразно для
-    ручного импорта .xlsx на Этапе 2 и пакета PRICE_SYNC на Этапе 4): дубликаты sku,
+    ручного импорта .xlsx на Этапе 2 и пакета PRICE_SYNC на Этапе 12): дубликаты sku,
     отрицательная цена, пустые обязательные поля (sku, name, unit), превышение длин полей.
 
     Атрибут `errors` содержит кортеж `(row_number, message)` для построчной диагностики
