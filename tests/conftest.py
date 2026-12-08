@@ -37,7 +37,7 @@ def reset_container_cache() -> Generator[None, None, None]:
     factories = (
         get_storage,
         get_catalog_xlsx_parser,
-        et_xlsx_renderer,
+        get_xlsx_renderer,
         get_catalog_repository,
         get_catalog_service,
         get_xlsx_price_generator,

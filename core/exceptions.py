@@ -44,7 +44,7 @@ class PriceRenderError(FishWorkshopError):
     """Ошибка генерации файла прайс-листа .xlsx (отсутствующий/поврежденный шаблон, маркеры, сбой openpyxl)."""
 
 
- class CatalogImportError(FishWorkshopError):
+class CatalogImportError(FishWorkshopError):
      """Базовое исключение ошибок загрузки, разбора и валидации каталога."""    
 
 

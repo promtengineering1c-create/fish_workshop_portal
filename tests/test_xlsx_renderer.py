@@ -77,7 +77,7 @@ def test_render_categories_and_trailing_other_group() -> None:
         assert "A7:C7" in {str(r) for r in ws.merged_cells.ranges}
         assert ws["A8"].value == "Скумбрия х/к б/г"
         assert ws["B8"].value == "кг"
-        assert Decimal(str(ws["C8"].value)) == Decimal("450")
+        assert Decimal(str(ws["C8"].value)) == Decimal(450)
         assert ws["C8"].number_format == "#,##0.00"
         assert ws["A9"].value == "Прочее"
         assert "A9:C9" in {str(r) for r in ws.merged_cells.ranges}

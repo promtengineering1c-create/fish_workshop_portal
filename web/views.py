@@ -12,7 +12,7 @@ from django.views.generic import TemplateView
 from config.container import get_catalog_service, get_storage
 
 _MAX_SEARCH_QUERY_LEN = 100
-XLSX_CONTENT_TYPE = (
+_XLSX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 )
 
@@ -50,7 +50,7 @@ def price_download_view(request: HttpRequest) -> FileResponse:
             "Прайс-лист временно недоступен или находится в процессе сборки."
         ) from exc
 
-     response = FileResponse(
+    response = FileResponse(
         io.BytesIO(data),
         as_attachment=True,
         filename="price_list.xlsx",
