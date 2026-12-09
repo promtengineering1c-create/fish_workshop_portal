@@ -19,7 +19,7 @@ from core.exceptions import PermanentTaskError, TransientTaskError
 from db.tasks.models import TaskStatus
 from db.tasks.repositories import TaskRepository
 
-pytestmark = pytest.mark.django_db
+pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def test_worker_runner_validates_init_arguments(tmp_path: Path) -> None:

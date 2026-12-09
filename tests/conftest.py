@@ -42,6 +42,9 @@ def reset_container_cache(settings: Any, tmp_path: Path) -> Generator[None, None
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     settings.STORAGE_CACHE_DIR = cache_dir
+    static_dir = tmp_path / "staticfiles"
+    static_dir.mkdir(parents=True, exist_ok=True)
+    settings.STATIC_ROOT = static_dir
 
     factories = (
         get_storage,

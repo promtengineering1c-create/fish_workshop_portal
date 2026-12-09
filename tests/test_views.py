@@ -54,7 +54,7 @@ def test_index_view_renders_download_button_when_price_exists(
         response = client.get("/")
 
     assert response.status_code == 200
-    assert response.context["price_available"] is True
+    assert response.context["price_download_available"] is True
     assert "/price/download/" in response.content.decode("utf-8")
 
 
@@ -69,7 +69,7 @@ def test_index_view_hides_download_button_when_price_missing(
         response = client.get("/")
 
     assert response.status_code == 200
-    assert response.context["price_available"] is False
+    assert response.context["price_download_available"] is False
 
 
 def test_price_download_view_success(
@@ -90,8 +90,9 @@ def test_price_download_view_success(
     )
     assert (
         response["Content-Disposition"]
-        == f'attachment; filename="{settings.PRICE_XLSX_FILENAME}"'
+        == 'attachment; filename="price_list.xlsx"'
     )
+    assert response["Cache-Control"] == "no-cache"
     assert b"".join(response.streaming_content) == content
 
 
