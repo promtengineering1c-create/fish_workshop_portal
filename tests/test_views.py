@@ -42,6 +42,7 @@ def client() -> Client:
     return Client()
 
 
+@pytest.mark.django_db
 def test_index_view_renders_download_button_when_price_exists(
     client: Client,
     tmp_path: Path,
@@ -49,7 +50,7 @@ def test_index_view_renders_download_button_when_price_exists(
     storage = LocalFileSystemStorage(base_path=tmp_path)
     storage.save(settings.PRICE_XLSX_FILENAME, b"price content")
 
-    with patch("config.container.get_storage", return_value=storage):
+    with patch("web.views.get_storage", return_value=storage):
         response = client.get("/")
 
     assert response.status_code == 200
@@ -57,13 +58,14 @@ def test_index_view_renders_download_button_when_price_exists(
     assert "/price/download/" in response.content.decode("utf-8")
 
 
+@pytest.mark.django_db
 def test_index_view_hides_download_button_when_price_missing(
     client: Client,
     tmp_path: Path,
 ) -> None:
     storage = LocalFileSystemStorage(base_path=tmp_path)
 
-    with patch("config.container.get_storage", return_value=storage):
+    with patch("web.views.get_storage", return_value=storage):
         response = client.get("/")
 
     assert response.status_code == 200
@@ -78,7 +80,7 @@ def test_price_download_view_success(
     content = b"fake binary xlsx content"
     storage.save(settings.PRICE_XLSX_FILENAME, content)
 
-    with patch("config.container.get_storage", return_value=storage):
+    with patch("web.views.get_storage", return_value=storage):
         response = client.get("/price/download/")
 
     assert response.status_code == 200
@@ -99,7 +101,7 @@ def test_price_download_view_returns_404_when_missing(
 ) -> None:
     storage = LocalFileSystemStorage(base_path=tmp_path)
 
-    with patch("config.container.get_storage", return_value=storage):
+    with patch("web.views.get_storage", return_value=storage):
         response = client.get("/price/download/")
 
     assert response.status_code == 404

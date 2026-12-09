@@ -4,15 +4,20 @@
 
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import SecretStr
 
 from config.container import (
+    get_captcha_provider,
     get_catalog_repository,
     get_catalog_service,
     get_catalog_xlsx_parser,
+    get_mailer,
+    get_rate_limiter,
     get_storage,
+    get_task_repository,
     get_xlsx_price_generator,
     get_xlsx_renderer,
 )
@@ -33,7 +38,11 @@ from integrations.storage.local_fs import LocalFileSystemStorage
 
 
 @pytest.fixture(autouse=True)
-def reset_container_cache() -> Generator[None, None, None]:
+def reset_container_cache(settings: Any, tmp_path: Path) -> Generator[None, None, None]:
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    settings.STORAGE_CACHE_DIR = cache_dir
+
     factories = (
         get_storage,
         get_catalog_xlsx_parser,
@@ -41,6 +50,10 @@ def reset_container_cache() -> Generator[None, None, None]:
         get_catalog_repository,
         get_catalog_service,
         get_xlsx_price_generator,
+        get_rate_limiter,
+        get_captcha_provider,
+        get_mailer,
+        get_task_repository,
    )
     for factory in factories:
         factory.cache_clear()
