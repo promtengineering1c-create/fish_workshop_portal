@@ -45,10 +45,6 @@ class PriceRenderError(FishWorkshopError):
 
 
 class CatalogImportError(FishWorkshopError):
-     """Базовое исключение ошибок загрузки, разбора и валидации каталога."""    
-
-
-class CatalogImportError(FishWorkshopError):
     """Базовое исключение ошибок загрузки, разбора и валидации каталога."""
 
 
@@ -100,3 +96,31 @@ class CatalogValidationError(CatalogImportError):
                 default_message="Ошибка валидации данных каталога.",
             )
         )
+
+
+class TaskExecutionError(FishWorkshopError):
+    """Базовое исключение выполнения фоновой задачи."""
+
+
+class TransientTaskError(TaskExecutionError):
+    """Временный сбой — задача подлежит повтору с backoff до max_attempts."""
+
+
+class PermanentTaskError(TaskExecutionError):
+    """Постоянный сбой — немедленный перевод задачи в FAILED без ретраев."""
+
+
+class CaptchaProviderError(FishWorkshopError):
+    """Сетевой сбой, таймаут или 5xx провайдера капчи (отличается от невалидного токена)."""
+
+
+class EmailDeliveryError(FishWorkshopError):
+    """Базовая ошибка отправки Email через IMailer."""
+
+
+class TransientDeliveryError(EmailDeliveryError, TransientTaskError):
+    """4xx, 535 Auth, разрыв соединения, таймаут, OSError."""
+
+
+class PermanentDeliveryError(EmailDeliveryError, PermanentTaskError):
+    """5xx от SMTPSenderRefused, SMTPDataError, SMTPRecipientsRefused (5xx)."""        

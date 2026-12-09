@@ -378,6 +378,19 @@ section {
     opacity: 1;
 }
 
+/* Honeypot-ловушка публичных форм (ADR-007) */
+.hp-field {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
 /* Подвал */
 footer {
     text-align: center;

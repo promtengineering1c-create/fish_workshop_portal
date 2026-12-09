@@ -16,6 +16,8 @@ ALLOWED_HOSTS = list(
 LOCAL_APPS = [
     "db.users.apps.UsersConfig",
     "db.catalog.apps.CatalogConfig",
+    "db.tasks.apps.TasksConfig",
+    "cli.apps.CliConfig",
     "web.apps.WebConfig",
 ]
 
@@ -162,6 +164,30 @@ CATALOG_XLSX_MAX_UPLOAD_BYTES = config.catalog.max_upload_bytes
 CATALOG_XLSX_MAX_UNCOMPRESSED_BYTES = config.catalog.max_uncompressed_bytes
 MAP_EMBED_URL = config.map.embed_url
 MAP_ROUTE_URL = config.map.route_url
+REDIS_URL = config.redis.url
+REDIS_SOCKET_CONNECT_TIMEOUT = config.redis.socket_connect_timeout
+REDIS_SOCKET_TIMEOUT = config.redis.socket_timeout
+SECURITY_RATE_LIMIT_PER_MINUTE = config.security.rate_limit_per_minute
+CAPTCHA_PROVIDER = config.captcha.provider
+CAPTCHA_SECRET_KEY = config.captcha.secret_key.get_secret_value()
+CAPTCHA_CLIENT_KEY = config.captcha.client_key
+CAPTCHA_VERIFY_URL = config.captcha.verify_url
+CAPTCHA_TIMEOUT = config.captcha.timeout
+CAPTCHA_CONNECT_TIMEOUT = config.captcha.connect_timeout
+SMTP_HOST = config.smtp.host
+SMTP_PORT = config.smtp.port
+SMTP_USER = config.smtp.user
+SMTP_PASSWORD = config.smtp.password.get_secret_value()
+SMTP_USE_TLS = config.smtp.use_tls
+SMTP_USE_SSL = config.smtp.use_ssl
+SMTP_DEFAULT_FROM = config.smtp.default_from
+SMTP_TIMEOUT = config.smtp.timeout
+WORKER_POLL_INTERVAL = config.worker.poll_interval
+WORKER_LEASE_TIMEOUT_SECONDS = config.worker.lease_timeout_seconds
+WORKER_MAX_ATTEMPTS = config.worker.max_attempts
+WORKER_BACKOFF_BASE_SECONDS = config.worker.backoff_base_seconds
+WORKER_BACKOFF_MAX_SECONDS = config.worker.backoff_max_seconds
+WORKER_HEARTBEAT_PATH = config.worker.heartbeat_path
 
 LOGGING = {
     "version": 1,

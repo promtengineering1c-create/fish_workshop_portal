@@ -220,6 +220,7 @@ services:
         condition: service_healthy
       migrate-job:
         condition: service_completed_successfully
+        init: true
     command: ["python", "manage.py", "run_worker"]
     healthcheck:
       test:
@@ -234,7 +235,7 @@ services:
       retries: 3
       start_period: 10s
     volumes:
-      - cache_volume:/app/cache
+      - cache_volume:/app/cache:ro
       - exchange_volume:/exchange
     networks:
       - backend

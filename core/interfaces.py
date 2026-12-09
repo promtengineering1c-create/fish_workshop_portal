@@ -1,7 +1,7 @@
 """
 Протоколы и ABC-интерфейсы для внешних зависимостей: IStorage (save/load/delete/exists),
-ICatalogXlsxParser, IXlsxRenderer, ICaptchaProvider, IMailer, IExchangeGateway, IChannelAdapter
-(задел под бот MAX в Релизе 1.2).
+ICatalogXlsxParser, IXlsxRenderer, IRateLimiter, ICaptchaProvider, IMailer, IExchangeGateway,
+IChannelAdapter (задел под бот MAX в Релизе 1.2).
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import BinaryIO
 
-from core.dto import CatalogItem, PriceDocument
+from core.dto import CatalogItem, EmailMessageData, PriceDocument
 
 
 class IStorage(ABC):
@@ -55,3 +55,52 @@ class IXlsxRenderer(ABC):
     @abstractmethod
     def render(self, document: PriceDocument) -> bytes:
         """Рендерит PriceDocument в готовый бинарный .xlsx-файл."""
+
+
+class IRateLimiter(ABC):
+    """
+    Интерфейс скользящего окна Rate Limiting (ADR-007).
+    Изолирует бизнес-логику от реализации на Redis.
+    """
+
+    @abstractmethod
+    def allow(
+        self,
+        key: str,
+        *,
+        limit: int | None = None,
+        window_seconds: int = 60,
+        fail_closed: bool = False,
+    ) -> bool:
+        """
+        Проверяет допустимость запроса в скользящем окне.
+        Если limit is None — применяется лимит по умолчанию из конфигурации.
+        При сбое бэкенда: True (fail_closed=False) или False (fail_closed=True).
+        """
+
+
+class ICaptchaProvider(ABC):
+    """
+    Интерфейс серверной проверки токенов капчи (ADR-007).
+    """
+
+    @abstractmethod
+    def verify(self, token: str, client_ip: str) -> bool:
+        """
+        Возвращает True при валидном токене, False при пустом/невалидном.
+        При сетевом сбое, таймауте или 5xx провайдера выбрасывает CaptchaProviderError.
+        """
+
+
+class IMailer(ABC):
+    """
+    Интерфейс отправки транзакционных писем с детерминированным Message-ID (ADR-004).
+    """
+
+    @abstractmethod
+    def send(self, message: EmailMessageData) -> None:
+        """
+        Отправляет письмо с заголовком Message-ID из message.task_id.
+        Таймаут сетевой операции ограничен <= 15s (укладывается в stop_grace_period=30s).
+        Выбрасывает TransientDeliveryError или PermanentDeliveryError.
+        """        

@@ -61,3 +61,35 @@ class PriceDocument:
 
     actual_date: date
     groups: tuple[CatalogGroup, ...]
+
+@dataclass(frozen=True, slots=True)
+class EmailAttachment:
+    """Бинарное вложение для отправки через IMailer."""
+
+    filename: str
+    content: bytes
+    maintype: str
+    subtype: str
+
+
+@dataclass(frozen=True, slots=True)
+class EmailMessageData:
+    """Транспортно-независимый контракт исходящего письма (ADR-004)."""
+
+    task_id: int
+    to_email: str
+    subject: str
+    body_text: str
+    body_html: str | None = None
+    attachments: tuple[EmailAttachment, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TaskContext:
+    """Срез фоновой задачи для обработчика без передачи ORM-модели."""
+
+    task_id: int
+    task_type: str
+    schema_version: int
+    payload: dict[str, Any]
+    attempts: int    

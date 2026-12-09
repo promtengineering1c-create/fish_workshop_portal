@@ -6,7 +6,7 @@
 #   - DB credentials / POSTGRES_* are forbidden in .env.<APP_ENV> (L1) and compose config validated (L2).
 #   - Migrations follow Expand/Contract: rollback of web/worker does NOT roll back schema.
 #   - web rolled out start-first (docker-rollout); fallback `up -d` accepted with 5-15s window.
-#   - worker controlled via ENABLE_WORKER=1 (enabled from Stage 7 when cli/run_worker is active).
+#   - worker controlled via ENABLE_WORKER=1 (default 0 until Stage 6 attaches send_email handler; run_worker ready from Stage 5).
 #   - LE certificate issuance (canonical + www) runs only in production; publication into data/ssl is atomic.
 set -Eeuo pipefail
 
@@ -78,6 +78,9 @@ preflight() {
   [[ "$APP_IMAGE_TAG" =~ ^(v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?|[0-9a-f]{7,40}|sha-[0-9a-f]{7,40})$ ]] \
     || die "APP_IMAGE_TAG=$APP_IMAGE_TAG is not a semver or git SHA"
 
+  [[ "$ENABLE_WORKER" == "0" || "$ENABLE_WORKER" == "1" ]] \
+    || die "ENABLE_WORKER must be 0 or 1 (got: $ENABLE_WORKER)"
+  
   [[ -f ".env.${APP_ENV}" ]] || die ".env.${APP_ENV} not found"
   [[ -f nginx/nginx.conf ]] || die "nginx/nginx.conf missing"
 
@@ -300,7 +303,7 @@ main() {
     "${COMPOSE[@]}" up -d --no-deps worker
     wait_healthy worker 90
   else
-    log "skipping worker (ENABLE_WORKER=$ENABLE_WORKER; enable from Stage 7)"
+    log "skipping worker (ENABLE_WORKER=$ENABLE_WORKER; default 0 until Stage 6)"
   fi
 
   # nginx: reload only if running with identical nginx.conf hash; otherwise test and force-recreate (ADR-012).

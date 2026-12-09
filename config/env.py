@@ -1,7 +1,8 @@
 """
-Каскадная загрузка окружения (.env.development / .env) и изолированные классы BaseSettings по инфраструктурным границам (Django, Database, Redis, Security, Exchange, Captcha, Smtp, Storage, Catalog, Map), объединенные в агрегатор AppConfig.
+Каскадная загрузка окружения (.env.development / .env) и изолированные классы BaseSettings по инфраструктурным границам (Django, Database, Redis, Security, Exchange, Captcha, Smtp, Storage, Catalog, Map, Worker), объединенные в агрегатор AppConfig.
 """
 
+from email.utils import parseaddr
 from functools import lru_cache
 import json
 import os
@@ -97,6 +98,8 @@ class RedisSettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="REDIS_")
 
     url: NonEmptyStr = Field(repr=False)
+    socket_connect_timeout: Annotated[float, Field(gt=0, le=10.0)] = 1.0
+    socket_timeout: Annotated[float, Field(gt=0, le=10.0)] = 1.0
 
     @field_validator("url")
     @classmethod
@@ -145,9 +148,15 @@ class CaptchaSettings(_BaseDomainSettings):
     secret_key: SecretStr = SecretStr("")
     client_key: str = ""
     verify_url: str = "https://smartcaptcha.yandexcloud.net/validate"
+    timeout: Annotated[float, Field(gt=0, le=10.0)] = 3.0
+    connect_timeout: Annotated[float, Field(gt=0, le=5.0)] = 2.0
 
     @model_validator(mode="after")
     def validate_yandex(self) -> "CaptchaSettings":
+        if self.connect_timeout > self.timeout:
+            raise ValueError(
+                "CAPTCHA_CONNECT_TIMEOUT must be <= CAPTCHA_TIMEOUT"
+            )
         if self.provider == "yandex":
             if (
                 not self.secret_key.get_secret_value().strip()
@@ -176,7 +185,22 @@ class SmtpSettings(_BaseDomainSettings):
     use_tls: bool = False
     use_ssl: bool = True
     default_from: NonEmptyStr
-    timeout: Annotated[float, Field(gt=0)] = 10.0
+    timeout: Annotated[float, Field(gt=0, le=15.0)] = 10.0
+
+    @field_validator("default_from")
+    @classmethod
+    def validate_default_from(cls, value: str) -> str:
+        _, addr = parseaddr(value)
+        if not addr or any(ch.isspace() for ch in addr):
+            raise ValueError(
+                "SMTP_DEFAULT_FROM must contain a valid email address"
+            )
+        local, sep, domain = addr.partition("@")
+        if not sep or not local or not domain or "@" in domain:
+            raise ValueError(
+                "SMTP_DEFAULT_FROM must contain a valid email address with domain"
+            )
+        return value
 
     @model_validator(mode="after")
     def validate_encryption(self) -> "SmtpSettings":
@@ -266,6 +290,25 @@ class MapSettings(_BaseDomainSettings):
         return cls._validate_yandex_url(value, path_prefix="/maps", env_var="MAP_ROUTE_URL")
 
 
+class WorkerSettings(_BaseDomainSettings):
+    model_config = SettingsConfigDict(env_prefix="WORKER_")
+
+    poll_interval: Annotated[float, Field(gt=0, le=60.0)] = 2.0
+    lease_timeout_seconds: Annotated[int, Field(ge=30, le=3600)] = 90
+    max_attempts: Annotated[int, Field(ge=1, le=20)] = 5
+    backoff_base_seconds: Annotated[int, Field(ge=1, le=300)] = 30
+    backoff_max_seconds: Annotated[int, Field(ge=60, le=86400)] = 3600
+    heartbeat_path: Path = Path("/tmp/worker_heartbeat")
+
+    @model_validator(mode="after")
+    def validate_backoff(self) -> "WorkerSettings":
+        if self.backoff_max_seconds < self.backoff_base_seconds:
+            raise ValueError(
+                "WORKER_BACKOFF_MAX_SECONDS must be >= WORKER_BACKOFF_BASE_SECONDS"
+            )
+        return self
+
+
 class AppConfig:
     """Неизменяемый агрегатор доменных конфигураций с однократным разрешением каскада .env."""
 
@@ -280,6 +323,7 @@ class AppConfig:
         "storage",
         "catalog",
         "map",
+        "worker",
     )
 
     def __init__(
@@ -296,6 +340,7 @@ class AppConfig:
         storage: StorageSettings | None = None,
         catalog: CatalogSettings | None = None,
         map: MapSettings | None = None,
+        worker: WorkerSettings | None = None,
     ) -> None:
         env_files = _env_files(base_dir)
         object.__setattr__(
@@ -373,6 +418,11 @@ class AppConfig:
             self,
             "map",
             map if map is not None else MapSettings(_env_file=env_files),
+        )
+        object.__setattr__(
+            self,
+            "worker",
+            worker if worker is not None else WorkerSettings(_env_file=env_files),
         )
 
     def __setattr__(self, name: str, value: Any) -> None:
