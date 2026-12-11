@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Подтверждение Email — Уральская рыба{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block canonical %}{% endblock %}
+
+{% block content %}
+<section class="auth-section">
+    <h1>Подтверждение Email</h1>
+    <p>Введите 6-значный код, отправленный на адрес <strong>{{ request.user.email }}</strong>.</p>
+
+    <form method="post" action="{% url 'web:verify_email' %}">
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+            <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="form-field">
+            {{ form.code.label_tag }}
+            {{ form.code }}
+            {{ form.code.errors }}
+        </div>
+
+        <button type="submit">Подтвердить</button>
+    </form>
+
+    <form method="post" action="{% url 'web:resend_email_otp' %}" class="resend-otp-form">
+        {% csrf_token %}
+        <button type="submit">Отправить код повторно</button>
+    </form>
+</section>
+{% endblock %}

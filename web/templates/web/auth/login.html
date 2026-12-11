@@ -1,1 +1,50 @@
-Страница входа по Email и паролю.
+{% extends "base.html" %}
+
+{% block title %}Вход — Уральская рыба{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block canonical %}{% endblock %}
+
+{% block extra_head %}
+    {% if captcha_enabled %}
+        <script src="https://smartcaptcha.yandexcloud.net/captcha.js" defer></script>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="auth-section">
+    <h1>Вход в личный кабинет</h1>
+
+    <form method="post" action="{% url 'web:login' %}">
+        {% csrf_token %}
+        {{ form.website }}
+        {% if next %}
+            <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+
+        {% if form.non_field_errors %}
+            <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="form-field">
+            {{ form.email.label_tag }}
+            {{ form.email }}
+            {{ form.email.errors }}
+        </div>
+
+        <div class="form-field">
+            {{ form.password.label_tag }}
+            {{ form.password }}
+            {{ form.password.errors }}
+        </div>
+
+        {% if captcha_enabled %}
+            <div id="captcha-container" class="smart-captcha" data-sitekey="{{ captcha_client_key }}"></div>
+        {% endif %}
+
+        <button type="submit">Войти</button>
+    </form>
+
+    <p><a href="{% url 'web:password_reset_request' %}">Забыли пароль?</a></p>
+    <p>Нет аккаунта? <a href="{% url 'web:register' %}">Зарегистрироваться</a></p>
+</section>
+{% endblock %}

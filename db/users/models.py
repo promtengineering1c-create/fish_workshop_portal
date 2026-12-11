@@ -14,7 +14,7 @@ from django.contrib.auth.models import (
     PermissionsMixin,
 )
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.db.models.functions import Lower
 
 from core.models import TimeStampedModel
@@ -27,6 +27,33 @@ class SubscriptionStatus(models.TextChoices):
     PENDING = "pending", "Ожидает подтверждения"
     ACTIVE = "active", "Активна"
     UNSUBSCRIBED = "unsubscribed", "Отписан"
+
+
+class OrderAccessStatus(models.TextChoices):
+    """Статус модерации права клиента оставлять B2C-заявки (Этап 6)."""
+
+    NONE = "none", "Нет допуска"
+    PENDING = "pending", "На проверке"
+    APPROVED = "approved", "Подтвержден"
+    REJECTED = "rejected", "Отклонен"
+
+
+class TokenPurpose(models.TextChoices):
+    """Назначение одноразового токена / OTP-кода."""
+
+    EMAIL_VERIFY = "email_verify", "Подтверждение Email"
+    PASSWORD_RESET = "password_reset", "Сброс пароля"
+    SUBSCRIPTION_CONFIRM = "subscription_confirm", "Подтверждение подписки"
+
+
+class TokenStatus(models.TextChoices):
+    """Жизненный цикл одноразового токена."""
+
+    ACTIVE = "active", "Активен"
+    USED = "used", "Использован"
+    EXPIRED = "expired", "Истек"
+    EXHAUSTED = "exhausted", "Исчерпаны попытки"
+    SUPERSEDED = "superseded", "Заменен новым"    
 
 
 class UserManager(BaseUserManager):
@@ -104,6 +131,15 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
     unsubscribed_at = models.DateTimeField("Дата отписки", null=True, blank=True)
     marketing_profile = models.JSONField(
         "Анкета лояльности", default=dict, blank=True
+    )
+
+    # Допуск к B2C-заявкам (Этап 6)
+    order_access_status = models.CharField(
+        "Допуск к заявкам",
+        max_length=16,
+        choices=OrderAccessStatus.choices,
+        default=OrderAccessStatus.NONE,
+        db_index=True,
     )
 
     # B2B-доступ (ADR-006)
@@ -188,3 +224,72 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
 
     def __str__(self) -> str:
         return self.email
+
+
+class UserActionToken(TimeStampedModel):
+    """
+    Одноразовый токен действия пользователя: 6-значный OTP (HMAC-SHA256)
+    для подтверждения Email/подписки и 256-битный magic link (SHA-256) для сброса пароля.
+    """
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="action_tokens",
+        verbose_name="Пользователь",
+    )
+    purpose = models.CharField(
+        "Назначение",
+        max_length=32,
+        choices=TokenPurpose.choices,
+    )
+    status = models.CharField(
+        "Статус",
+        max_length=16,
+        choices=TokenStatus.choices,
+        default=TokenStatus.ACTIVE,
+    )
+    token_hash = models.CharField("Хеш токена", max_length=64)
+    expires_at = models.DateTimeField("Истекает")
+    invalidated_at = models.DateTimeField("Время погашения", null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField("Попытки", default=0)
+    max_attempts = models.PositiveSmallIntegerField("Макс. попыток", default=1)
+
+    class Meta:
+        verbose_name = "Одноразовый токен"
+        verbose_name_plural = "Одноразовые токены"
+        indexes = [
+            models.Index(
+                fields=["token_hash"],
+                condition=Q(
+                    purpose=TokenPurpose.PASSWORD_RESET,
+                    status=TokenStatus.ACTIVE,
+                ),
+                name="idx_uat_active_reset_hash",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "purpose"],
+                condition=Q(status=TokenStatus.ACTIVE),
+                name="users_action_token_one_active_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempts__lte=F("max_attempts")),
+                name="chk_uat_attempts_lte_max",
+            ),
+            models.CheckConstraint(
+                condition=Q(max_attempts__gte=1),
+                name="chk_uat_max_attempts_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status=TokenStatus.ACTIVE, invalidated_at__isnull=True)
+                    | (~Q(status=TokenStatus.ACTIVE) & Q(invalidated_at__isnull=False))
+                ),
+                name="chk_uat_invalidated_at_consistency",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"#{self.pk} {self.user_id}:{self.purpose} [{self.status}]"        

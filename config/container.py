@@ -19,7 +19,9 @@ from core.interfaces import (
     IXlsxRenderer,
 )
 from db.catalog.repositories import CatalogRepository
+from db.exchange.repositories import ExchangeRepository
 from db.tasks.repositories import TaskRepository
+from db.users.repositories import ActionTokenRepository, UserRepository
 from integrations.captcha.stub import StubCaptchaProvider
 from integrations.captcha.yandex import YandexSmartCaptchaProvider
 from integrations.mailer.smtp_client import SmtpMailer
@@ -27,7 +29,10 @@ from integrations.rate_limit.redis_limiter import RedisRateLimiter
 from integrations.storage.local_fs import LocalFileSystemStorage
 from integrations.xlsx.openpyxl_parser import OpenpyxlCatalogParser
 from integrations.xlsx.openpyxl_renderer import OpenpyxlPriceRenderer
+from services.account_service import AccountService
 from services.catalog_service import CatalogService
+from services.exchange.handlers import build_exchange_handlers
+from services.exchange.processor import ExchangeProcessor
 from services.xlsx_generator import XlsxPriceGenerator
 
 
@@ -126,11 +131,50 @@ def get_task_repository() -> TaskRepository:
     return TaskRepository(default_max_attempts=settings.WORKER_MAX_ATTEMPTS)
 
 
+@lru_cache(maxsize=1)
+def get_user_repository() -> UserRepository:
+    return UserRepository()
+
+
+@lru_cache(maxsize=1)
+def get_action_token_repository() -> ActionTokenRepository:
+    return ActionTokenRepository()
+
+
+@lru_cache(maxsize=1)
+def get_exchange_repository() -> ExchangeRepository:
+    return ExchangeRepository()
+
+
+@lru_cache(maxsize=1)
+def get_account_service() -> AccountService:
+    return AccountService(
+        user_repository=get_user_repository(),
+        token_repository=get_action_token_repository(),
+        task_repository=get_task_repository(),
+        exchange_repository=get_exchange_repository(),
+        otp_secret=settings.SECRET_KEY,
+        public_base_url=settings.PUBLIC_BASE_URL,
+        otp_ttl_seconds=settings.SECURITY_OTP_TTL_SECONDS,
+        otp_max_attempts=settings.SECURITY_OTP_MAX_ATTEMPTS,
+        otp_resend_cooldown_seconds=settings.SECURITY_OTP_RESEND_COOLDOWN_SECONDS,
+        password_reset_ttl_seconds=settings.SECURITY_PASSWORD_RESET_TTL_SECONDS,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_exchange_processor() -> ExchangeProcessor:
+    return ExchangeProcessor(
+        exchange_repository=get_exchange_repository(),
+        handlers=build_exchange_handlers(account_service=get_account_service()),
+    )
+
+
 def get_worker_runner() -> WorkerRunner:
     """Возвращает новый экземпляр раннера со свежим threading.Event (не кэшируется)."""
     return WorkerRunner(
         repository=get_task_repository(),
-        handlers=build_task_handlers(),
+        handlers=build_task_handlers(mailer=get_mailer()),
         poll_interval=settings.WORKER_POLL_INTERVAL,
         lease_timeout_seconds=settings.WORKER_LEASE_TIMEOUT_SECONDS,
         backoff_base_seconds=settings.WORKER_BACKOFF_BASE_SECONDS,
@@ -139,4 +183,4 @@ def get_worker_runner() -> WorkerRunner:
     )
 
 
-# TBD(depends: stages 6 & 10 adapters): factory functions for IExchangeGateway, IChannelAdapter
+# TBD(depends: stage 12 adapters): factory functions for IChannelAdapter

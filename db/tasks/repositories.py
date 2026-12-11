@@ -19,6 +19,12 @@ from django.utils import timezone
 from db.tasks.models import BackgroundTask, TaskStatus
 
 _MAX_ERROR_CLASS_LEN = 64
+REDACTED_PAYLOAD_KEY = "redacted"
+REDACT_ON_FINISH_KEY = "redact_on_finish"
+
+
+def _should_redact_payload(payload: Any) -> bool:
+    return isinstance(payload, dict) and bool(payload.get(REDACT_ON_FINISH_KEY))
 
 
 class TaskRepository:
@@ -111,15 +117,18 @@ class TaskRepository:
                     task.last_error = (
                         "Аренда задачи истекла при исчерпанном лимите попыток."
                     )
-                    task.save(
-                        update_fields=[
-                            "status",
-                            "locked_until",
-                            "finished_at",
-                            "last_error_class",
-                            "last_error",
-                        ]
-                    )
+                    update_fields = [
+                        "status",
+                        "locked_until",
+                        "finished_at",
+                        "last_error_class",
+                        "last_error",
+                        "updated_at",
+                    ]
+                    if _should_redact_payload(task.payload):
+                        task.payload = {REDACTED_PAYLOAD_KEY: True}
+                        update_fields.append("payload")
+                    task.save(update_fields=update_fields)
                     continue
 
                 task.status = TaskStatus.PROCESSING
@@ -144,6 +153,7 @@ class TaskRepository:
         attempts: int,
         *,
         result: dict[str, Any] | None = None,
+        redact_payload: bool = False,
         now: datetime | None = None,
     ) -> bool:
         """
@@ -151,19 +161,22 @@ class TaskRepository:
         Возвращает False, если задача уже перехвачена другим воркером (lease истёк).
         """
         current_time = now if now is not None else timezone.now()
+        update_kwargs: dict[str, Any] = {
+            "status": TaskStatus.DONE,
+            "result": result,
+            "locked_until": None,
+            "finished_at": current_time,
+            "last_error_class": "",
+            "last_error": "",
+            "updated_at": current_time,
+        }
+        if redact_payload:
+            update_kwargs["payload"] = {REDACTED_PAYLOAD_KEY: True}
         updated = BackgroundTask.objects.filter(
             id=task_id,
             status=TaskStatus.PROCESSING,
             attempts=attempts,
-        ).update(
-            status=TaskStatus.DONE,
-            result=result,
-            locked_until=None,
-            finished_at=current_time,
-            last_error_class="",
-            last_error="",
-            updated_at=current_time,
-        )
+        ).update(**update_kwargs)
         return updated == 1
 
     def mark_retry(
@@ -199,20 +212,24 @@ class TaskRepository:
         *,
         error_class: str,
         error_message: str,
+        redact_payload: bool = False,
         now: datetime | None = None,
     ) -> bool:
         """Переводит задачу в терминальный статус FAILED."""
         current_time = now if now is not None else timezone.now()
+        update_kwargs: dict[str, Any] = {
+            "status": TaskStatus.FAILED,
+            "locked_until": None,
+            "finished_at": current_time,
+            "last_error_class": error_class[:_MAX_ERROR_CLASS_LEN],
+            "last_error": error_message,
+            "updated_at": current_time,
+        }
+        if redact_payload:
+            update_kwargs["payload"] = {REDACTED_PAYLOAD_KEY: True}
         updated = BackgroundTask.objects.filter(
             id=task_id,
             status=TaskStatus.PROCESSING,
             attempts=attempts,
-        ).update(
-            status=TaskStatus.FAILED,
-            locked_until=None,
-            finished_at=current_time,
-            last_error_class=error_class[:_MAX_ERROR_CLASS_LEN],
-            last_error=error_message,
-            updated_at=current_time,
-        )
+        ).update(**update_kwargs)
         return updated == 1

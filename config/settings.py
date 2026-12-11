@@ -17,6 +17,7 @@ LOCAL_APPS = [
     "db.users.apps.UsersConfig",
     "db.catalog.apps.CatalogConfig",
     "db.tasks.apps.TasksConfig",
+    "db.exchange.apps.ExchangeConfig",
     "cli.apps.CliConfig",
     "web.apps.WebConfig",
 ]
@@ -110,6 +111,9 @@ if not DEBUG:
     )
  
 AUTH_USER_MODEL = "users.User"
+LOGIN_URL = "/auth/login/"
+LOGIN_REDIRECT_URL = "/account/"
+LOGOUT_REDIRECT_URL = "/"
 
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -158,6 +162,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Тонкий проброс доменных границ из AppConfig (test-seam для override_settings, ADR-008)
 STORAGE_CACHE_DIR = config.storage.cache_dir
+PUBLIC_BASE_URL = config.django.public_base_url
 PRICE_TEMPLATE_PATH = config.catalog.template_path
 PRICE_XLSX_FILENAME = config.catalog.price_filename
 CATALOG_XLSX_MAX_UPLOAD_BYTES = config.catalog.max_upload_bytes
@@ -167,7 +172,13 @@ MAP_ROUTE_URL = config.map.route_url
 REDIS_URL = config.redis.url
 REDIS_SOCKET_CONNECT_TIMEOUT = config.redis.socket_connect_timeout
 REDIS_SOCKET_TIMEOUT = config.redis.socket_timeout
+SECURITY_API_TOKEN = config.security.api_token.get_secret_value()
 SECURITY_RATE_LIMIT_PER_MINUTE = config.security.rate_limit_per_minute
+SECURITY_AUTH_RATE_LIMIT_PER_MINUTE = config.security.auth_rate_limit_per_minute
+SECURITY_OTP_TTL_SECONDS = config.security.otp_ttl_seconds
+SECURITY_OTP_MAX_ATTEMPTS = config.security.otp_max_attempts
+SECURITY_OTP_RESEND_COOLDOWN_SECONDS = config.security.otp_resend_cooldown_seconds
+SECURITY_PASSWORD_RESET_TTL_SECONDS = config.security.password_reset_ttl_seconds
 CAPTCHA_PROVIDER = config.captcha.provider
 CAPTCHA_SECRET_KEY = config.captcha.secret_key.get_secret_value()
 CAPTCHA_CLIENT_KEY = config.captcha.client_key

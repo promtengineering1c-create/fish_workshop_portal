@@ -37,10 +37,14 @@ def test_env_files_path_traversal_protection(monkeypatch: pytest.MonkeyPatch) ->
         _env_files()
 
 
-def test_django_settings_whitespace_secret_rejected(tmp_path: Path) -> None:
+def test_django_settings_whitespace_secret_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DJANGO__SECRET_KEY", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "DJANGO__SECRET_KEY=   \nDJANGO__ALLOWED_HOSTS=localhost\n",
+        "DJANGO__SECRET_KEY=   \nDJANGO__ALLOWED_HOSTS=localhost\n"
+        "DJANGO__PUBLIC_BASE_URL=https://uralsfish.ru\n",
         encoding="utf-8",
     )
 
@@ -53,10 +57,82 @@ def test_django_settings_requires_allowed_hosts(
 ) -> None:
     monkeypatch.delenv("DJANGO__ALLOWED_HOSTS", raising=False)
     env_file = tmp_path / ".env"
-    env_file.write_text("DJANGO__SECRET_KEY=test-secret\n", encoding="utf-8")
+    env_file.write_text(
+        "DJANGO__SECRET_KEY=test-secret\n"
+        "DJANGO__PUBLIC_BASE_URL=https://uralsfish.ru\n",
+        encoding="utf-8",
+    )
 
     with pytest.raises(ValidationError):
         DjangoSettings(_env_file=(env_file,))
+
+def test_django_settings_public_base_url_validation() -> None:
+    prod = DjangoSettings(
+        secret_key="test-secret",
+        debug=False,
+        allowed_hosts=["uralsfish.ru"],
+        public_base_url="https://uralsfish.ru/",
+        _env_file=(),
+    )
+    assert prod.public_base_url == "https://uralsfish.ru"
+
+    dev = DjangoSettings(
+        secret_key="test-secret",
+        debug=True,
+        allowed_hosts=["127.0.0.1"],
+        public_base_url="http://127.0.0.1:8000/",
+        _env_file=(),
+    )
+    assert dev.public_base_url == "http://127.0.0.1:8000"
+
+    with pytest.raises(ValidationError, match="must use https://"):
+        DjangoSettings(
+            secret_key="test-secret",
+            debug=False,
+            allowed_hosts=["uralsfish.ru"],
+            public_base_url="http://uralsfish.ru",
+            _env_file=(),
+        )
+
+    for bad_url in (
+        "https://uralsfish.ru/path",
+        "https://uralsfish.ru?x=1",
+        "https://user:pass@uralsfish.ru",
+        "ftp://uralsfish.ru",
+        "uralsfish.ru",
+    ):
+        with pytest.raises(ValidationError, match="DJANGO__PUBLIC_BASE_URL"):
+            DjangoSettings(
+                secret_key="test-secret",
+                debug=True,
+                allowed_hosts=["uralsfish.ru"],
+                public_base_url=bad_url,
+                _env_file=(),
+            )
+
+
+def test_security_settings_api_token_min_length_and_otp_timings() -> None:
+    for bad_token in ("", "   ", "short-token", "   "  "a" * 31  "   "):
+        with pytest.raises(ValidationError):
+            SecuritySettings(api_token=bad_token, _env_file=())
+
+    valid = SecuritySettings(api_token="a" * 32, _env_file=())
+    assert valid.api_token.get_secret_value() == "a" * 32
+    assert valid.otp_ttl_seconds == 600
+    assert valid.otp_max_attempts == 5
+    assert valid.otp_resend_cooldown_seconds == 60
+    assert valid.password_reset_ttl_seconds == 86400
+
+    with pytest.raises(
+        ValidationError,
+        match="SECURITY_OTP_RESEND_COOLDOWN_SECONDS must be < SECURITY_OTP_TTL_SECONDS",
+    ):
+        SecuritySettings(
+            api_token="a" * 32,
+            otp_ttl_seconds=60,
+            otp_resend_cooldown_seconds=60,
+            _env_file=(),
+        )        
 
 def test_database_settings_invalid_port(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"

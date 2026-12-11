@@ -391,6 +391,174 @@ section {
     border: 0;
 }
 
+/* Шапка и навигация */
+header {
+    background-color: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.site-nav {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0.75rem var(--spacing-md);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-sm);
+}
+
+.site-brand {
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: var(--color-primary);
+    text-decoration: none;
+}
+
+.nav-auth {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-md);
+}
+
+.nav-auth a {
+    color: var(--color-text);
+    text-decoration: none;
+    font-size: 0.95rem;
+    font-weight: 500;
+}
+
+.nav-auth a:hover {
+    color: var(--color-primary);
+}
+
+.inline-logout-form {
+    display: inline;
+    margin: 0;
+}
+
+.inline-logout-form button {
+    background: none;
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+    padding: 0.25rem 0.65rem;
+    font-family: inherit;
+    font-size: 0.9rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.inline-logout-form button:hover {
+    color: var(--color-text);
+    border-color: var(--color-primary);
+}
+
+/* Контур аутентификации и ЛК */
+.auth-section,
+.account-section {
+    max-width: 560px;
+    margin: 0 auto var(--spacing-lg);
+}
+
+.form-field {
+    margin-bottom: var(--spacing-md);
+}
+
+.form-field label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-weight: 500;
+}
+
+.form-field input[type="email"],
+.form-field input[type="password"],
+.form-field input[type="text"],
+.form-field input[type="tel"] {
+    width: 100%;
+    padding: 0.55rem 0.85rem;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+}
+
+.form-field input:focus {
+    outline: 2px solid rgba(0, 86, 179, 0.22);
+    border-color: var(--color-primary);
+}
+
+.form-field-checkbox label {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.form-errors,
+.errorlist {
+    list-style: none;
+    margin: 0.35rem 0 var(--spacing-sm);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.9rem;
+    color: #842029;
+    background-color: #f8d7da;
+    border: 1px solid #f5c2c7;
+    border-radius: var(--border-radius);
+}
+
+.auth-section button[type="submit"],
+.order-access-box button[type="submit"] {
+    display: inline-block;
+    padding: 0.55rem 1.2rem;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 500;
+    color: white;
+    background-color: var(--color-primary);
+    border: 1px solid var(--color-primary);
+    border-radius: var(--border-radius);
+    cursor: pointer;
+    margin-bottom: var(--spacing-md);
+}
+
+.auth-section button[type="submit"]:hover,
+.order-access-box button[type="submit"]:hover {
+    background-color: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
+}
+
+.resend-otp-form button[type="submit"] {
+    color: var(--color-primary);
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+}
+
+.resend-otp-form button[type="submit"]:hover {
+    background-color: var(--color-primary-soft);
+    border-color: var(--color-primary);
+}
+
+.account-summary {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.5rem var(--spacing-md);
+    margin-bottom: var(--spacing-lg);
+}
+
+.account-summary dt {
+    font-weight: 600;
+    color: var(--color-text-muted);
+}
+
+.order-access-box {
+    padding-top: var(--spacing-md);
+    border-top: 1px solid var(--color-border);
+}
+
 /* Подвал */
 footer {
     text-align: center;
@@ -412,6 +580,14 @@ footer {
         
     .map-container {
         min-height: 280px;
+    }
+
+    .account-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .nav-auth {
+        gap: var(--spacing-sm);
     }
 }
 

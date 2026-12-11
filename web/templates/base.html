@@ -39,7 +39,24 @@
 <body>
     
     <header>
-        <!-- TBD(depends: stages 7-8): Навигационная панель, кнопки входа/регистрации и состояние профиля подписчика -->
+       <nav class="site-nav" aria-label="Основная навигация">
+            <a href="{% url 'web:index' %}" class="site-brand">Уральская рыба</a>
+            <div class="nav-auth">
+                {% if request.user.is_authenticated %}
+                    <a href="{% url 'web:account_dashboard' %}">Личный кабинет</a>
+                    {% if not request.user.is_email_verified %}
+                        <a href="{% url 'web:verify_email' %}">Подтвердить Email</a>
+                    {% endif %}
+                    <form method="post" action="{% url 'web:logout' %}" class="inline-logout-form">
+                        {% csrf_token %}
+                        <button type="submit">Выйти</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'web:login' %}">Войти</a>
+                    <a href="{% url 'web:register' %}">Регистрация</a>
+                {% endif %}
+            </div>
+        </nav>
     </header>
 
     <main>

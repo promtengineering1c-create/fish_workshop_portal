@@ -5,9 +5,11 @@
 from django.contrib import admin
 from django.urls import include, path
 
-# stub: /api/v1/exchange/ router is mounted in Stage 4 when api package is created
+from api.routers import api
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/v1/", api.urls),
     path("", include("web.urls")),
 ]
 

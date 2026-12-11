@@ -21,7 +21,7 @@ from cli.handlers import TaskHandlerKey, TaskHandlerRegistry
 from core.dto import TaskContext
 from core.exceptions import PermanentTaskError, TransientTaskError
 from db.tasks.models import BackgroundTask
-from db.tasks.repositories import TaskRepository
+from db.tasks.repositories import REDACT_ON_FINISH_KEY, TaskRepository
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +130,8 @@ class WorkerRunner:
 
     def _execute_task(self, task: BackgroundTask) -> None:
         key = (task.task_type, task.schema_version)
+        payload = task.payload if isinstance(task.payload, dict) else {}
+        redact_payload = bool(payload.get(REDACT_ON_FINISH_KEY))
         handler = self._handlers.get(key)
         if handler is None:
             self._persist_outcome(
@@ -139,6 +141,7 @@ class WorkerRunner:
                     task.attempts,
                     error_class="HandlerNotFoundError",
                     error_message=f"No handler registered for {key}",
+                    redact_payload=redact_payload,
                     now=self._now_fn(),
                 ),
             )
@@ -148,7 +151,7 @@ class WorkerRunner:
             task_id=task.id,
             task_type=task.task_type,
             schema_version=task.schema_version,
-            payload=task.payload if isinstance(task.payload, dict) else {},
+            payload=payload,
             attempts=task.attempts,
         )
 
@@ -172,12 +175,13 @@ class WorkerRunner:
                     task.attempts,
                     error_class=type(exc).__name__,
                     error_message=str(exc),
+                    redact_payload=redact_payload,
                     now=self._now_fn(),
                 ),
             )
             return
         except TransientTaskError as exc:
-            self._handle_retryable_error(task, exc)
+            self._handle_retryable_error(task, exc, redact_payload=redact_payload)
             return
         except Exception as exc:
             logger.exception(
@@ -197,11 +201,18 @@ class WorkerRunner:
                 task.id,
                 task.attempts,
                 result=result,
+                redact_payload=redact_payload,
                 now=self._now_fn(),
             ),
         )
 
-    def _handle_retryable_error(self, task: BackgroundTask, exc: Exception) -> None:
+    def _handle_retryable_error(
+        self,
+        task: BackgroundTask,
+        exc: Exception,
+        *,
+        redact_payload: bool = False,
+    ) -> None:
         now = self._now_fn()
         error_class = type(exc).__name__
         error_message = str(exc)
@@ -224,6 +235,7 @@ class WorkerRunner:
                     task.attempts,
                     error_class=error_class,
                     error_message=error_message,
+                    redact_payload=redact_payload,
                     now=now,
                 ),
             )

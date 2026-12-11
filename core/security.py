@@ -11,6 +11,9 @@ import secrets
 
 DEFAULT_TOKEN_BYTES = 32
 MIN_TOKEN_BYTES = 16
+DEFAULT_OTP_DIGITS = 6
+MIN_OTP_DIGITS = 4
+MAX_OTP_DIGITS = 10
 
 
 def generate_token(nbytes: int = DEFAULT_TOKEN_BYTES) -> str:
@@ -34,3 +37,47 @@ def verify_token_hash(raw_token: str, stored_hash: str) -> bool:
     if not raw_token or not stored_hash:
         return False
     return hmac.compare_digest(hash_token(raw_token), stored_hash)
+
+
+def generate_otp_code(digits: int = DEFAULT_OTP_DIGITS) -> str:
+    """Генерирует криптостойкий цифровой OTP-код фиксированной длины с ведущими нулями."""
+    if isinstance(digits, bool) or not MIN_OTP_DIGITS <= digits <= MAX_OTP_DIGITS:
+        raise ValueError(
+            f"digits must be between {MIN_OTP_DIGITS} and {MAX_OTP_DIGITS}, got {digits!r}"
+        )
+    return f"{secrets.randbelow(10**digits):0{digits}d}"
+
+
+def hash_otp_code(
+    user_id: int,
+    purpose: str,
+    code: str,
+    *,
+    secret: str,
+) -> str:
+    """Возвращает HMAC-SHA256 hex-дайджест OTP-кода с доменной привязкой к user_id и purpose."""
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("user_id must be a positive integer")
+    if not purpose or not code or not secret:
+        raise ValueError("purpose, code and secret must be non-empty strings")
+    message = f"otp:{user_id}:{purpose}:{code}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def verify_otp_hash(
+    user_id: int,
+    purpose: str,
+    code: str,
+    stored_hash: str,
+    *,
+    secret: str,
+) -> bool:
+    """Сравнивает HMAC-SHA256 хеш OTP-кода с сохранённым за постоянное время."""
+    if not code or not stored_hash or not purpose or not secret:
+        return False
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        return False
+    return hmac.compare_digest(
+        hash_otp_code(user_id, purpose, code, secret=secret),
+        stored_hash,
+    )    

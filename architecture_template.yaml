@@ -1,0 +1,846 @@
+project_name: b2b_saas_mvp
+root:
+  name: fish_workshop_portal
+  is_directory: true
+  description: 'TODO: Описать назначение директории'
+  children:
+  - name: .dockerignore
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: .env.example
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: .gitignore
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: .python-version
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: Dockerfile
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: Dockerfile.cert-init
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: README.md
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: api
+    is_directory: true
+    description: Инициализация пакета REST API и экспорт экземпляра NinjaAPI.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Инициализация пакета REST API и экспорт экземпляра NinjaAPI.
+    - name: auth.py
+      is_directory: false
+      description: Аутентификация REST API обмена 1С <-> Django по Bearer-токену.
+    - name: exchange.py
+      is_directory: false
+      description: REST-эндпоинт обмена 1С <-> Django (/api/v1/exchange/).
+    - name: routers.py
+      is_directory: false
+      description: 'Корневой модуль Django Ninja API: конфигурация NinjaAPI, обработчики
+        ошибок и роутеры.'
+    - name: schemas.py
+      is_directory: false
+      description: Схемы Pydantic v2 для конвертов обмена (ExchangeEnvelopeIn, ExchangeEnvelopeOut,
+        AckReceiptPayload, PriceSyncPayload, SubSyncPayload, UnsubEventPayload, ProductItemSchema).
+  - name: architecture.yaml
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: assets
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: templates_xlsx
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: .gitkeep
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+      - name: price_master_template.xlsx
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+  - name: certbot
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: cli.ini
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+  - name: cli
+    is_directory: true
+    description: Инициализация пакета CLI-команд.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Инициализация пакета CLI-команд.
+    - name: apps.py
+      is_directory: false
+      description: Конфигурация Django-приложения CLI и фонового воркера.
+    - name: handlers.py
+      is_directory: false
+      description: Реестр обработчиков фоновых задач по парам (task_type, schema_version)
+        (ADR-004). Изолирует диспетчеризацию и прикладные вызовы от слоя db/tasks/.
+    - name: management
+      is_directory: true
+      description: Пакет management-расширений.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Пакет management-расширений.
+      - name: commands
+        is_directory: true
+        description: Пакет консольных команд.
+        children:
+        - name: __init__.py
+          is_directory: false
+          description: Пакет консольных команд.
+        - name: run_worker.py
+          is_directory: false
+          description: Django management-команда запуска фонового воркера очереди
+            BackgroundTask (ADR-004). Регистрирует обработчики SIGTERM/SIGINT в главном
+            потоке для штатного завершения в пределах stop_grace_period и восстанавливает
+            прежние обработчики на выходе.
+    - name: preflight_migrate.py
+      is_directory: false
+      description: 'L3: миграционный префлайт и диагностика кредов (команда migrate-job,
+        ADR-011). Запускается вместо `manage.py migrate --noinput`: 1) логирует resolved
+        target (host/db/user) до инициализации Django; отпечаток пароля — только за
+        флагом MIGRATE_LOG_PWD_FINGERPRINT=1 (корреляция версий пароля при ротации;
+        по умолчанию производные пароля в логи не пишутся). 2) на OperationalError
+        печатает hint с recovery-лестницей в stderr и выходит 1. Ключевой кейс, непокрываемый
+        проверками равенства источников: init-only семантика официального postgres-образа
+        — POSTGRES_* применяется только при первом init пустого pgdata. Ротация кредов
+        при существующем external-томе даёт зелёные L0/L1/L2 и красный auth; ловится
+        только здесь.'
+    - name: worker_runner.py
+      is_directory: false
+      description: Инфраструктурный раннер фоновых задач (ADR-004, ADR-009). Опрашивает
+        очередь BackgroundTask по поддерживаемым (task_type, schema_version), выполняет
+        обработчики строго вне транзакций БД, управляет backoff, heartbeat и штатной
+        остановкой по SIGTERM/SIGINT.
+  - name: config
+    is_directory: true
+    description: Инфраструктурный пакет конфигурации Django и параметров среды (config).
+      Инициализирует каскадную загрузку переменных окружения через pydantic-settings
+      и экспортирует единый синглтон-агрегатор конфигурации AppConfig.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Инфраструктурный пакет конфигурации Django и параметров среды (config).
+        Инициализирует каскадную загрузку переменных окружения через pydantic-settings
+        и экспортирует единый синглтон-агрегатор конфигурации AppConfig.
+    - name: asgi.py
+      is_directory: false
+      description: Точка входа ASGI-сервера для асинхронных обработчиков.
+    - name: container.py
+      is_directory: false
+      description: Легковесный DI-контейнер для сборки сервисов с внедрением конкретных
+        реализаций репозиториев, хранилища, парсеров, рендерера, капчи и шлюзов из
+        настроек AppConfig.
+    - name: env.py
+      is_directory: false
+      description: Каскадная загрузка окружения (.env.development / .env) и изолированные
+        классы BaseSettings по инфраструктурным границам (Django, Database, Redis,
+        Security, Exchange, Captcha, Smtp, Storage, Catalog, Map, Worker), объединенные
+        в агрегатор AppConfig.
+    - name: settings.py
+      is_directory: false
+      description: Настройки Django, инициализируемые строго из типизированного объекта
+        AppConfig без прямых вызовов os.getenv.
+    - name: urls.py
+      is_directory: false
+      description: 'Корневой роутер URL: монтирование публичной витрины и контура
+        авторизации/подписки (web), эндпоинта Django Ninja (/api/v1/exchange/) и административной
+        панели.'
+    - name: wsgi.py
+      is_directory: false
+      description: Точка входа WSGI-сервера для синхронного контура.
+  - name: core
+    is_directory: true
+    description: Пакет ядра системы (core). Содержит базовые переиспользуемые абстракции,
+      иерархию доменных исключений, протоколы/ABC-интерфейсы для внешних зависимостей
+      и примитивы безопасности. Слой полностью изолирован от бизнес-логики и инфраструктуры
+      фреймворка.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Пакет ядра системы (core). Содержит базовые переиспользуемые абстракции,
+        иерархию доменных исключений, протоколы/ABC-интерфейсы для внешних зависимостей
+        и примитивы безопасности. Слой полностью изолирован от бизнес-логики и инфраструктуры
+        фреймворка.
+    - name: dto.py
+      is_directory: false
+      description: Транспортно-независимые неизменяемые DTO ядра.
+    - name: exceptions.py
+      is_directory: false
+      description: 'Иерархия прикладных исключений: ошибки импорта и валидации каталога,
+        ошибки пакетов обмена, нарушение контрольных сумм SHA256, пустой пакет ассортимента,
+        невалидные токены верификации/сброса пароля, превышение Rate Limit и ошибки
+        капчи.'
+    - name: interfaces.py
+      is_directory: false
+      description: 'Протоколы и ABC-интерфейсы для внешних зависимостей: IStorage
+        (save/load/delete/exists), ICatalogXlsxParser, IXlsxRenderer, IRateLimiter,
+        ICaptchaProvider, IMailer, IExchangeGateway, IChannelAdapter (задел под бот
+        MAX в Релизе 1.2).'
+    - name: models.py
+      is_directory: false
+      description: Абстрактные базовые модели Django с автоматическими штампами времени
+        created_at и updated_at.
+    - name: phones.py
+      is_directory: false
+      description: Чистая валидация и нормализация номеров телефонов РФ в канонический
+        формат +7XXXXXXXXXX.
+    - name: security.py
+      is_directory: false
+      description: 'Чистые криптографические примитивы ядра: генерация и хеширование
+        одноразовых токенов без инфраструктурных зависимостей (ADR-007).'
+  - name: db
+    is_directory: true
+    description: Пакет слоя данных, объединяющий доменные ORM-приложения и репозитории.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Пакет слоя данных, объединяющий доменные ORM-приложения и репозитории.
+    - name: catalog
+      is_directory: true
+      description: Инициализация пакета моделей каталога.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Инициализация пакета моделей каталога.
+      - name: admin.py
+        is_directory: false
+        description: 'Регистрация плоского каталога Product в Django Admin: - read-only
+          просмотр списка и карточек (ручные правки запрещены, т.к. replace_all()
+          перезаписывает таблицу целиком); - кастомный маршрут import-xlsx/ для ручной
+          загрузки слепка .xlsx (основной канал на Этапах 2–11, аварийный admin-fallback
+          с Этапа 12, ADR-001).'
+      - name: apps.py
+        is_directory: false
+        description: Конфигурация Django-приложения db.catalog.
+      - name: management
+        is_directory: true
+        description: 'TODO: Добавить docstring в файл'
+        children:
+        - name: __init__.py
+          is_directory: false
+          description: 'TODO: Добавить docstring в файл'
+        - name: commands
+          is_directory: true
+          description: 'TODO: Добавить docstring в файл'
+          children:
+          - name: __init__.py
+            is_directory: false
+            description: 'TODO: Добавить docstring в файл'
+          - name: rebuild_price_xlsx.py
+            is_directory: false
+            description: Регламентная CLI-команда пересборки кэша price.xlsx из текущего
+              слепка Product без повторного импорта каталога (смена мастер-шаблона
+              в релизе, пустой том /app/cache).
+      - name: migrations
+        is_directory: true
+        description: Пакет миграций приложения каталога.
+        children:
+        - name: 0001_initial.py
+          is_directory: false
+          description: 'TODO: Добавить docstring в файл'
+        - name: __init__.py
+          is_directory: false
+          description: Пакет миграций приложения каталога.
+      - name: models.py
+        is_directory: false
+        description: Плоская модель каталога Product (актуальный слепок прайса с полной
+          перезаписью).
+      - name: repositories.py
+        is_directory: false
+        description: 'Репозиторий каталога: атомарная замена/обновление регулярного
+          ассортимента в транзакции и выборка активной матрицы для витрины и генератора
+          .xlsx.'
+      - name: templates
+        is_directory: true
+        description: 'TODO: Описать назначение директории'
+        children:
+        - name: admin
+          is_directory: true
+          description: 'TODO: Описать назначение директории'
+          children:
+          - name: catalog
+            is_directory: true
+            description: 'TODO: Описать назначение директории'
+            children:
+            - name: product
+              is_directory: true
+              description: 'TODO: Описать назначение директории'
+              children:
+              - name: change_list.html
+                is_directory: false
+                description: 'TODO: Описать назначение файла'
+              - name: import_xlsx.html
+                is_directory: false
+                description: 'TODO: Описать назначение файла'
+    - name: exchange
+      is_directory: true
+      description: Инициализация пакета моделей обмена.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Инициализация пакета моделей обмена.
+      - name: admin.py
+        is_directory: false
+        description: Read-only интерфейс Django Admin для диагностики шины обмена
+          1С <-> Django.
+      - name: apps.py
+        is_directory: false
+        description: Конфигурация Django-приложения db.exchange.
+      - name: contracts.py
+        is_directory: false
+        description: Транспортно-независимые контракты обмена 1С <-> Django (Pydantic
+          v2, актуализированный ADR-002). Используются напрямую в services/exchange/
+          и реэкспортируются в api/ без дублирования схем.
+      - name: migrations
+        is_directory: true
+        description: Пакет миграций приложения обмена.
+        children:
+        - name: __init__.py
+          is_directory: false
+          description: Пакет миграций приложения обмена.
+      - name: models.py
+        is_directory: false
+        description: 'Модели интеграционной шины 1С <-> Django (актуализированный
+          ADR-002): - ExchangeInboundPacket: журнал идемпотентности входящих пакетов
+          по UUID packet_id; - ExchangeOutboxEvent: персистентный outbox с монотонным
+          BigAutoField id для ack_ids.'
+      - name: repositories.py
+        is_directory: false
+        description: 'Репозиторий интеграционной шины 1С <-> Django: - транзакционная
+          сериализация параллельных ретраев по packet_id (pg_advisory_xact_lock);
+          - чтение/фиксация ExchangeInboundPacket; - постановка, квитирование и выборка
+          ExchangeOutboxEvent.'
+    - name: tasks
+      is_directory: true
+      description: Инициализация пакета очереди задач.
+      children:
+      - name: README.md
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+      - name: __init__.py
+        is_directory: false
+        description: Инициализация пакета очереди задач.
+      - name: admin.py
+        is_directory: false
+        description: Read-only интерфейс Django Admin для диагностики очереди BackgroundTask.
+      - name: apps.py
+        is_directory: false
+        description: Конфигурация Django-приложения персистентной очереди фоновых
+          задач.
+      - name: migrations
+        is_directory: true
+        description: Пакет миграций очереди задач.
+        children:
+        - name: 0001_initial.py
+          is_directory: false
+          description: 'TODO: Добавить docstring в файл'
+        - name: __init__.py
+          is_directory: false
+          description: Пакет миграций очереди задач.
+      - name: models.py
+        is_directory: false
+        description: Модель персистентной очереди фоновых задач BackgroundTask (ADR-004).
+      - name: repositories.py
+        is_directory: false
+        description: Репозиторий персистентной очереди фоновых задач (ADR-004). Изолирует
+          SQL-механику конкурентного захвата (SELECT FOR UPDATE SKIP LOCKED), перехвата
+          зависших задач по locked_until и оптимистичной фиксации результатов.
+    - name: users
+      is_directory: true
+      description: Инициализация пакета моделей пользователей.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Инициализация пакета моделей пользователей.
+      - name: admin.py
+        is_directory: false
+        description: 'TODO: Добавить docstring в файл'
+      - name: apps.py
+        is_directory: false
+        description: Конфигурация Django-приложения db.users.
+      - name: migrations
+        is_directory: true
+        description: Пакет миграций приложения пользователей.
+        children:
+        - name: 0001_initial.py
+          is_directory: false
+          description: 'TODO: Добавить docstring в файл'
+        - name: 0002_user_consent_given_at_user_email_verified_at_and_more.py
+          is_directory: false
+          description: 'TODO: Добавить docstring в файл'
+        - name: __init__.py
+          is_directory: false
+          description: Пакет миграций приложения пользователей.
+      - name: models.py
+        is_directory: false
+        description: Кастомная модель User (email как USERNAME_FIELD, хэш пароля,
+          опциональные phone, max_user_id/tg_id/vk_id, флаг is_verified_b2b по ADR-006,
+          статус подписки, штамп согласия по 152-ФЗ/ФЗ-38 и JSONField анкеты по ADR-003).
+      - name: repositories.py
+        is_directory: false
+        description: 'TODO: Ошибка парсинга файла'
+  - name: docker-compose.yml
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: docs
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: ADR.md
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: RUNBOOK_DB_CREDS.md
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: migration
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: migration.config.example.yaml
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+      - name: migration.config.yaml
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+      - name: migration.example.md
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+      - name: migration.md
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+  - name: exchange
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: 1c_to_web
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: .gitkeep
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+    - name: archive
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: .gitkeep
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+    - name: error
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: .gitkeep
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+    - name: web_to_1c
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: .gitkeep
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+  - name: integrations
+    is_directory: true
+    description: Пакет внешних интеграций и инфраструктурных адаптеров. Содержит конкретные
+      реализации протоколов из ядра (core.interfaces).
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Пакет внешних интеграций и инфраструктурных адаптеров. Содержит
+        конкретные реализации протоколов из ядра (core.interfaces).
+    - name: captcha
+      is_directory: true
+      description: Экспорт провайдеров капчи и фабрики выбора реализации по конфигурации.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Экспорт провайдеров капчи и фабрики выбора реализации по конфигурации.
+      - name: stub.py
+        is_directory: false
+        description: Детерминированная заглушка ICaptchaProvider для локальной разработки
+          и тестов (ADR-007).
+      - name: yandex.py
+        is_directory: false
+        description: Адаптер серверной валидации токенов Yandex SmartCaptcha на базе
+          httpx.Client (ADR-007). Отделяет отказ валидации токена (False) от сетевых
+          сбоев/5xx провайдера (CaptchaProviderError).
+    - name: file_gateway
+      is_directory: true
+      description: Экспорт классов файлового шлюза и схем манифеста.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Экспорт классов файлового шлюза и схем манифеста.
+      - name: gateway.py
+        is_directory: false
+        description: 'Реализация IExchangeGateway: проверка контрольных сумм SHA256,
+          чтение/запись пар *_meta.json и *_payload.json/.xlsx, атомарное перемещение
+          пакетов в archive/ или error/.'
+      - name: schemas.py
+        is_directory: false
+        description: Pydantic-модели файла-манифеста *_meta.json (sender, recipient,
+          msg_no, received_no, timestamp, event_type, список файлов с sha256).
+    - name: mailer
+      is_directory: true
+      description: Экспорт почтового адаптера.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Экспорт почтового адаптера.
+      - name: smtp_client.py
+        is_directory: false
+        description: SMTP-адаптер отправки транзакционных писем на базе stdlib smtplib
+          + EmailMessage (ADR-004). Формирует детерминированный заголовок Message-ID
+          из BackgroundTask.id и транслирует сетевые/протокольные сбои в TransientDeliveryError
+          / PermanentDeliveryError.
+    - name: rate_limit
+      is_directory: true
+      description: Экспорт Redis-реализации лимитера.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Экспорт Redis-реализации лимитера.
+      - name: redis_limiter.py
+        is_directory: false
+        description: Адаптер скользящего окна Rate Limiting на базе Redis ZSET + атомарного
+          Lua-скрипта (ADR-007). Безопасен при конкурентных запросах из нескольких
+          потоков/воркеров Gunicorn и реплик web.
+    - name: storage
+      is_directory: true
+      description: Пакет адаптеров файлового хранилища.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Пакет адаптеров файлового хранилища.
+      - name: local_fs.py
+        is_directory: false
+        description: Реализация интерфейса IStorage (save/load/delete/exists) поверх
+          локальной файловой системы с атомарной перезаписью через временный файл.
+    - name: xlsx
+      is_directory: true
+      description: Экспорт реализации генератора .xlsx по мастер-шаблону.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Экспорт реализации генератора .xlsx по мастер-шаблону.
+      - name: openpyxl_parser.py
+        is_directory: false
+        description: Адаптер чтения плоского каталога из бинарного потока .xlsx на
+          базе openpyxl. Изолирует формат-специфичные проверки (ZIP-сигнатура, лимит
+          распаковки, ленивый парсинг XML в read_only-режиме) от прикладных сервисов
+          (ADR-001).
+      - name: openpyxl_renderer.py
+        is_directory: false
+        description: 'Адаптер рендеринга розничного прайс-листа .xlsx на базе openpyxl
+          поверх build-time мастер-шаблона price_master_template.xlsx (ADR-001, ADR-006).
+          Контракт шаблона (1-в-1 с web/templates/web/partials/price_table.html):
+          - маркер {{PRICE_DATE}} в шапке заменяется на DD.MM.YYYY; - эталонная строка
+          категории содержит {{CATEGORY}}; - эталонная строка товара содержит {{NAME}},
+          {{UNIT}}, {{PRICE}}.'
+  - name: manage.py
+    is_directory: false
+    description: Стандартная точка входа CLI Django для выполнения миграций, запуска
+      сервера и кастомных management-команд.
+  - name: nginx
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: nginx.conf
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+  - name: project_builder.py
+    is_directory: false
+    description: 'TODO: Добавить docstring в файл'
+  - name: project_scanner.py
+    is_directory: false
+    description: 'TODO: Добавить docstring в файл'
+  - name: pyproject.toml
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: scripts
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: backup_db.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: build_price_template.py
+      is_directory: false
+      description: 'Генератор эталонного мастер-шаблона assets/templates_xlsx/price_master_template.xlsx
+        (1-в-1 с web/templates/web/partials/price_table.html, ADR-006). Запуск: uv
+        run python scripts/build_price_template.py'
+    - name: cc.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: cert_init.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: certbot_deploy_hook.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: deploy.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: render_check.py
+      is_directory: false
+      description: 'L2: санити compose-рендера (ADR-011). Post-L0 postgres и все app-сервисы
+        получают DB_* из одного интерполяционного источника (базовый .env shell).
+        Расхождение пар POSTGRES_* <-> DB_* в рендере — регрессия compose-файла (правка
+        маппинга у одного сервиса, возврат DB_* в env_file, кривая обвязка нового
+        сервиса), а не проблема .env: содержимое .env структурно согласовано по определению.
+        Вход: docker compose config --format json на stdin. Коды: 0 ok / 1 diverged
+        / 2 render. Self-test: tests/test_render_check.py.'
+    - name: rollback.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: update_vendor_js.sh
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+    - name: vendor_manifest.txt
+      is_directory: false
+      description: 'TODO: Описать назначение файла'
+  - name: services
+    is_directory: true
+    description: Пакет прикладных сценариев (Use Cases) и бизнес-правил приложения.
+      Изолирован от инфраструктуры фреймворка. Координирует транзакции БД, очередь
+      задач и вызовы внешних адаптеров через внедренные интерфейсы (DI).
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Пакет прикладных сценариев (Use Cases) и бизнес-правил приложения.
+        Изолирован от инфраструктуры фреймворка. Координирует транзакции БД, очередь
+        задач и вызовы внешних адаптеров через внедренные интерфейсы (DI).
+    - name: account_service.py
+      is_directory: false
+      description: 'Прикладной сервис управления учетными записями (ADR-003, Этап
+        6): - регистрация с паролем и 6-значным OTP подтверждения Email; - проверка
+        учетных данных с защитой от timing-атаки; - повторная отправка OTP с cooldown;
+        - запрос допуска к B2C-заявкам со строгой валидацией РФ-телефона; - сброс
+        пароля по одноразовой ссылке (magic link) без гашения на GET; - смена статуса
+        допуска (admin -> outbox CLIENT_SYNC; 1c -> без эхо-события).'
+    - name: catalog_service.py
+      is_directory: false
+      description: 'Прикладной сервис управления плоским каталогом Product: - валидация
+        и импорт из .xlsx (I/O и парсинг строго до transaction.atomic()); - транспортно-независимая
+        транзакционная замена слепка и синхронная пересборка price.xlsx (Этапы 2,
+        4 и PRICE_SYNC Этапа 12); - сборка сгруппированного среза витрины для web-слоя.'
+    - name: exchange
+      is_directory: true
+      description: Экспорт контрактов, процессора протокола и обработчиков событий
+        обмена.
+      children:
+      - name: __init__.py
+        is_directory: false
+        description: Экспорт контрактов, процессора протокола и обработчиков событий
+          обмена.
+      - name: contracts.py
+        is_directory: false
+        description: Транспортно-независимые контракты обмена 1С <-> Django (Pydantic
+          v2, актуализированный ADR-002). Используются напрямую в services/exchange/
+          и реэкспортируются в api/ без дублирования схем.
+      - name: handlers.py
+        is_directory: false
+        description: Реестр и диспетчер обработчиков входящих data-пакетов обмена
+          1С -> Django. Изолирует маршрутизацию событий от транспортного слоя (REST
+          / будущий файловый шлюз).
+      - name: processor.py
+        is_directory: false
+        description: 'Транзакционный процессор шины обмена 1С <-> Django (актуализированный
+          ADR-002): - PULL: квитирование ack_ids и выдача батча PENDING-событий без
+          записи в ExchangeInboundPacket; - data-пакеты: pg_advisory_xact_lock(packet_id)
+          -> проверка идемпотентности по (event_type, schema_version, canonical payload_sha256)
+          -> диспетчеризация обработчика -> фиксация ExchangeInboundPacket + ack_ids
+          + выдача outgoing в одной транзакции.'
+    - name: price_delivery_service.py
+      is_directory: false
+      description: 'Сервис клиентской выдачи прайса: проверка Rate Limit, Honeypot
+        и Captcha, отдача кэшированного .xlsx на скачивание и постановка задачи на
+        разовую отправку прайса по Email.'
+    - name: subscription_service.py
+      is_directory: false
+      description: 'Сценарии управления подпиской: сохранение JSONField-анкеты, фиксация
+        согласия по 152-ФЗ/ФЗ-38, проверка допустимости переходов статуса подписки
+        и запись исходящих событий SUB_SYNC / UNSUB_EVENT в одной транзакции.'
+    - name: xlsx_generator.py
+      is_directory: false
+      description: 'Прикладной сервис генерации и публикации кэша розничного прайс-листа
+        price.xlsx: - группировка слепка в PriceDocument с сохранением исходного порядка
+        (No-Sort); - рендер .xlsx через IXlsxRenderer вне транзакций БД; - публикация
+        в IStorage (под общим advisory-локом каталога); - регламентная пересборка
+        rebuild_from_db() для CLI с защитой от устаревших сборок по MAX(Product.id).'
+  - name: static
+    is_directory: true
+    description: 'TODO: Описать назначение директории'
+    children:
+    - name: js
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+  - name: tests
+    is_directory: true
+    description: Пакет автоматизированных тестов проекта.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Пакет автоматизированных тестов проекта.
+    - name: conftest.py
+      is_directory: false
+      description: 'Фикстуры pytest: тестовый контейнер зависимостей со StubCaptchaProvider,
+        временным хранилищем и тестовой БД.'
+    - name: test_env.py
+      is_directory: false
+      description: 'TODO: Ошибка парсинга файла'
+    - name: test_exchange.py
+      is_directory: false
+      description: Тесты единого диспетчера обмена, проверки SHA256 в файловом шлюзе,
+        защиты от пустого пакета прайса и квитирования номеров сообщений.
+    - name: test_integrations_security_mailer.py
+      is_directory: false
+      description: Тесты адаптеров безопасности (ADR-007), SMTP-клиента (ADR-004),
+        IP и Honeypot.
+    - name: test_render_check.py
+      is_directory: false
+      description: 'Self-test L2 чекера (ADR-011): фиксирует семантику на текущей
+        версии рендера. Compose пиннен >= 2.24; тесты защищают логику чекера от регрессий
+        при апгрейде CLI.'
+    - name: test_static.py
+      is_directory: false
+      description: 'TODO: Добавить docstring в файл'
+    - name: test_storage.py
+      is_directory: false
+      description: 'Модульные тесты LocalFileSystemStorage: атомарная запись, чтение,
+        удаление и защита от Path Traversal.'
+    - name: test_tasks_repository.py
+      is_directory: false
+      description: Тесты модели BackgroundTask и репозитория TaskRepository (ADR-004).
+    - name: test_views.py
+      is_directory: false
+      description: Интеграционные тесты главной страницы витрины и эндпоинта скачивания
+        прайса (/price/download/).
+    - name: test_worker_runner.py
+      is_directory: false
+      description: Тесты раннера WorkerRunner и management-команды run_worker (ADR-004,
+        ADR-009).
+    - name: test_xlsx_generator.py
+      is_directory: false
+      description: Тесты XlsxPriceGenerator, транзакционной атомарности CatalogService.sync_catalog(),
+        CLI rebuild_price_xlsx и контроллера /price/download/.
+    - name: test_xlsx_renderer.py
+      is_directory: false
+      description: Тесты адаптера OpenpyxlPriceRenderer и инварианта безопасности
+        openpyxl (ADR-001, ADR-006).
+  - name: uv.lock
+    is_directory: false
+    description: 'TODO: Описать назначение файла'
+  - name: web
+    is_directory: true
+    description: Инициализация пакета веб-интерфейса.
+    children:
+    - name: __init__.py
+      is_directory: false
+      description: Инициализация пакета веб-интерфейса.
+    - name: apps.py
+      is_directory: false
+      description: Конфигурация Django-приложения web.
+    - name: forms.py
+      is_directory: false
+      description: Формы разового запроса прайса, регистрации с паролем и шагами анкеты,
+        входа и запроса/установки нового пароля (с валидацией Honeypot и Captcha).
+    - name: http.py
+      is_directory: false
+      description: 'Утилиты HTTP-слоя: извлечение клиентского IP за входным прокси
+        Nginx (ADR-012).'
+    - name: static
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: css
+        is_directory: true
+        description: 'TODO: Описать назначение директории'
+        children:
+        - name: main.css
+          is_directory: false
+          description: 'TODO: Описать назначение файла'
+      - name: js
+        is_directory: true
+        description: 'TODO: Описать назначение директории'
+        children:
+        - name: vendor
+          is_directory: true
+          description: 'TODO: Описать назначение директории'
+          children:
+          - name: alpine.min.js
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: htmx.min.js
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+    - name: templates
+      is_directory: true
+      description: 'TODO: Описать назначение директории'
+      children:
+      - name: base.html
+        is_directory: false
+        description: 'TODO: Описать назначение файла'
+      - name: web
+        is_directory: true
+        description: 'TODO: Описать назначение директории'
+        children:
+        - name: auth
+          is_directory: true
+          description: 'TODO: Описать назначение директории'
+          children:
+          - name: login.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: onboarding_wizard.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: password_reset_confirm.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: password_reset_request.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: regestration.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: unsubscribe.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+        - name: index.html
+          is_directory: false
+          description: 'TODO: Описать назначение файла'
+        - name: partials
+          is_directory: true
+          description: 'TODO: Описать назначение директории'
+          children:
+          - name: email_price_form.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: onboarding_step.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+          - name: price_table.html
+            is_directory: false
+            description: 'TODO: Описать назначение файла'
+    - name: urls.py
+      is_directory: false
+      description: Маршруты публичной витрины, скачивания/отправки прайса, 3-шаговой
+        регистрации-подписки, входа, сброса пароля по Email и отписки.
+    - name: views.py
+      is_directory: false
+      description: 'Тонкие контроллеры витрины и клиентского контура: рендеринг каталога,
+        обработка HTMX-шагов регистрации/подписки, подтверждение Email, сброс пароля
+        и отдача .xlsx.'

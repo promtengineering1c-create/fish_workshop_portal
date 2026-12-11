@@ -123,4 +123,90 @@ class TransientDeliveryError(EmailDeliveryError, TransientTaskError):
 
 
 class PermanentDeliveryError(EmailDeliveryError, PermanentTaskError):
-    """5xx от SMTPSenderRefused, SMTPDataError, SMTPRecipientsRefused (5xx)."""        
+    """5xx от SMTPSenderRefused, SMTPDataError, SMTPRecipientsRefused (5xx).""" 
+
+
+class AccountError(FishWorkshopError):
+    """Базовое исключение сценариев управления учетной записью и B2C-модерацией."""
+
+
+class EmailAlreadyExistsError(AccountError):
+    """Учетная запись с таким Email уже зарегистрирована."""
+
+
+class InvalidCredentialsError(AccountError):
+    """Неверный Email/пароль или учетная запись деактивирована."""
+
+
+class PasswordValidationError(AccountError):
+    """Пароль не соответствует требованиям политики безопасности."""
+
+    def __init__(self, messages: Sequence[str]) -> None:
+        self.messages: tuple[str, ...] = tuple(messages)
+        super().__init__("; ".join(self.messages) or "Недопустимый пароль.")
+
+
+class EmailNotVerifiedError(AccountError):
+    """Операция требует предварительного подтверждения Email."""
+
+
+class InvalidPhoneError(AccountError):
+    """Номер телефона не соответствует строгому формату РФ (7XXXXXXXXXX)."""
+
+
+class PhoneRequiredForOrderAccessError(AccountError):
+    """Запрос допуска к B2C-заявкам невозможен без номера телефона."""
+
+
+class OrderAccessAlreadyRequestedError(AccountError):
+    """Заявка на допуск уже находится на рассмотрении (status=pending)."""
+
+
+class OrderAccessAlreadyGrantedError(AccountError):
+    """Допуск к B2C-заявкам уже подтвержден (status=approved)."""
+
+
+class ActionTokenError(AccountError):
+    """Базовая ошибка проверки OTP-кода или одноразовой ссылки."""
+
+
+class ActionTokenInvalidError(ActionTokenError):
+    """Неверный OTP-код или несуществующий токен."""
+
+
+class ActionTokenExpiredError(ActionTokenError):
+    """Срок действия OTP-кода или одноразовой ссылки истек либо токен уже использован."""
+
+
+class ActionTokenAttemptsExceededError(ActionTokenError):
+    """Исчерпан лимит попыток ввода OTP-кода."""
+
+
+class ResendCooldownError(AccountError):
+    """Повторная отправка кода запрошена раньше истечения интервала охлаждения."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        self.retry_after_seconds = max(1, retry_after_seconds)
+        super().__init__(
+            f"Повторная отправка возможна через {self.retry_after_seconds} сек."
+        )
+
+
+class RateLimitExceededError(FishWorkshopError):
+    """Превышен лимит частоты запросов по IP или Email."""
+
+
+class CaptchaValidationError(FishWorkshopError):
+    """Токен капчи отсутствует или не прошел серверную проверку."""
+
+
+class ExchangeError(FishWorkshopError):
+    """Базовое исключение интеграционной шины 1С <-> Django."""
+
+
+class ExchangeConflictError(ExchangeError):
+    """Повторный packet_id с отличным каноническим payload_sha256 (HTTP 409)."""
+
+
+class ExchangeUnsupportedEventError(ExchangeError):
+    """Незарегистрированная пара (event_type, schema_version) в диспетчере обмена."""           

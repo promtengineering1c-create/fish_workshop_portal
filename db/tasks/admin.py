@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.contrib import admin
 from django.http import HttpRequest
 
 from db.tasks.models import BackgroundTask
+from db.tasks.repositories import REDACT_ON_FINISH_KEY, REDACTED_PAYLOAD_KEY
 
 
 @admin.register(BackgroundTask)
@@ -27,12 +30,13 @@ class BackgroundTaskAdmin(admin.ModelAdmin):
     ordering = ("-id",)
     list_per_page = 50
     actions = None
-    readonly_fields = (
+    fields = (
         "id",
         "task_type",
         "schema_version",
         "status",
         "payload",
+        "safe_payload",
         "result",
         "attempts",
         "max_attempts",
@@ -45,6 +49,17 @@ class BackgroundTaskAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+    readonly_fields = fields
+
+    @admin.display(description="Payload")
+    def safe_payload(self, obj: BackgroundTask) -> Any:
+        if isinstance(obj.payload, dict) and (
+            obj.payload.get(REDACT_ON_FINISH_KEY)
+            or obj.payload.get(REDACTED_PAYLOAD_KEY)
+        ):
+            return "[REDACTED]"
+        return obj.payload
+
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

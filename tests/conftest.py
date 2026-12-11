@@ -14,10 +14,13 @@ from config.container import (
     get_catalog_repository,
     get_catalog_service,
     get_catalog_xlsx_parser,
+    get_exchange_processor,
+    get_exchange_repository,
     get_mailer,
     get_rate_limiter,
     get_storage,
     get_task_repository,
+    get_user_repository,
     get_xlsx_price_generator,
     get_xlsx_renderer,
 )
@@ -57,6 +60,11 @@ def reset_container_cache(settings: Any, tmp_path: Path) -> Generator[None, None
         get_captcha_provider,
         get_mailer,
         get_task_repository,
+        get_user_repository,
+        get_action_token_repository,
+        get_exchange_repository,
+        get_account_service,
+        get_exchange_processor,
    )
     for factory in factories:
         factory.cache_clear()
@@ -85,6 +93,7 @@ def test_app_config(tmp_path: Path) -> AppConfig:
             secret_key=SecretStr("test-secret-key-for-testing-only-12345"),
             debug=True,
             allowed_hosts=["testserver", "localhost"],
+            public_base_url="http://testserver",
             _env_file=(),
         ),
         db=DatabaseSettings(
@@ -100,7 +109,7 @@ def test_app_config(tmp_path: Path) -> AppConfig:
             _env_file=(),
         ),
         security=SecuritySettings(
-            api_token=SecretStr("test-bearer-token-12345"),
+            api_token=SecretStr("test-bearer-token-for-testing-only-1234567890"),
             rate_limit_per_minute=100,
             _env_file=(),
         ),

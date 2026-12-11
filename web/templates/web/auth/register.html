@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Регистрация — Уральская рыба{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block canonical %}{% endblock %}
+
+{% block extra_head %}
+    {% if captcha_enabled %}
+        <script src="https://smartcaptcha.yandexcloud.net/captcha.js" defer></script>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="auth-section">
+    <h1>Регистрация</h1>
+
+    <form method="post" action="{% url 'web:register' %}">
+        {% csrf_token %}
+        {{ form.website }}
+
+        {% if form.non_field_errors %}
+            <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="form-field">
+            {{ form.email.label_tag }}
+            {{ form.email }}
+            {{ form.email.errors }}
+        </div>
+
+        <div class="form-field">
+            {{ form.password1.label_tag }}
+            {{ form.password1 }}
+            {{ form.password1.errors }}
+        </div>
+
+        <div class="form-field">
+            {{ form.password2.label_tag }}
+            {{ form.password2 }}
+            {{ form.password2.errors }}
+        </div>
+
+        <div class="form-field form-field-checkbox">
+            <label>
+                {{ form.request_order_access }}
+                {{ form.request_order_access.label }}
+            </label>
+            {{ form.request_order_access.errors }}
+        </div>
+
+        <div class="form-field">
+            {{ form.phone.label_tag }}
+            {{ form.phone }}
+            {{ form.phone.errors }}
+        </div>
+
+        {% if captcha_enabled %}
+            <div id="captcha-container" class="smart-captcha" data-sitekey="{{ captcha_client_key }}"></div>
+        {% endif %}
+
+        <button type="submit">Зарегистрироваться</button>
+    </form>
+
+    <p>Уже есть аккаунт? <a href="{% url 'web:login' %}">Войти</a></p>
+</section>
+{% endblock %}

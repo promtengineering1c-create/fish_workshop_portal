@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Личный кабинет — Уральская рыба{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block canonical %}{% endblock %}
+
+{% block content %}
+<section class="account-section">
+    <h1>Личный кабинет</h1>
+
+    <dl class="account-summary">
+        <dt>Email</dt>
+        <dd>
+            {{ account_user.email }}
+            {% if account_user.is_email_verified %}
+                (подтвержден)
+            {% else %}
+                (не подтвержден — <a href="{% url 'web:verify_email' %}">ввести код</a>)
+            {% endif %}
+        </dd>
+
+        {% if account_user.phone %}
+            <dt>Телефон</dt>
+            <dd>{{ account_user.phone }}</dd>
+        {% endif %}
+
+        <dt>Допуск к оформлению заявок</dt>
+        <dd>{{ account_user.get_order_access_status_display }}</dd>
+    </dl>
+
+    {% if not account_user.is_email_verified %}
+        <p>Чтобы подать заявку на допуск к заказам, сначала <a href="{% url 'web:verify_email' %}">подтвердите Email</a>.</p>
+    {% elif account_user.order_access_status == OrderAccessStatus.PENDING %}
+        <p>Ваша заявка на допуск к оформлению заказов находится на рассмотрении.</p>
+    {% elif account_user.order_access_status == OrderAccessStatus.APPROVED %}
+        <p>Допуск к оформлению заявок активен.</p>
+    {% elif can_request_order_access and order_access_form %}
+        <div class="order-access-box">
+            <h2>Запрос допуска к заявкам</h2>
+            {% if account_user.order_access_status == OrderAccessStatus.REJECTED %}
+                <p>Предыдущая заявка была отклонена. Вы можете уточнить номер телефона и отправить запрос повторно.</p>
+            {% endif %}
+
+            <form method="post" action="{% url 'web:account_request_order_access' %}">
+                {% csrf_token %}
+
+                {% if order_access_form.non_field_errors %}
+                    <div class="form-errors" role="alert">{{ order_access_form.non_field_errors }}</div>
+                {% endif %}
+
+                <div class="form-field">
+                    {{ order_access_form.phone.label_tag }}
+                    {{ order_access_form.phone }}
+                    {{ order_access_form.phone.errors }}
+                </div>
+
+                <button type="submit">Отправить заявку на допуск</button>
+            </form>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

@@ -40,6 +40,15 @@ NonEmptySecretStr = Annotated[
     ),
     Field(min_length=1),
 ]
+ApiTokenSecretStr = Annotated[
+    SecretStr,
+    BeforeValidator(
+        lambda v: v.get_secret_value().strip()
+        if isinstance(v, SecretStr)
+        else (v.strip() if isinstance(v, str) else v)
+    ),
+    Field(min_length=32),
+]
 Port = Annotated[int, Field(ge=1, le=65535)]
 OptionalStrippedStr = Annotated[
     str | None,
@@ -72,6 +81,7 @@ class DjangoSettings(_BaseDomainSettings):
     secret_key: NonEmptySecretStr
     debug: bool = False
     allowed_hosts: Annotated[list[NonEmptyStr], NoDecode] = Field(min_length=1)
+    public_base_url: NonEmptyStr
 
     @field_validator("allowed_hosts", mode="before")
     @classmethod
@@ -82,6 +92,38 @@ class DjangoSettings(_BaseDomainSettings):
                 return json.loads(stripped)
             return [item.strip() for item in stripped.split(",") if item.strip()]
         return value
+
+    @field_validator("public_base_url")
+    @classmethod
+    def validate_public_base_url(cls, value: str) -> str:
+        normalized = value.rstrip("/")
+        try:
+            parsed = urlsplit(normalized)
+            _ = parsed.port
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError
+        except ValueError:
+            raise ValueError(
+                "DJANGO__PUBLIC_BASE_URL must be an origin URL without path/query "
+                "(e.g. https://uralsfish.ru)"
+            ) from None
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_public_base_url_scheme(self) -> "DjangoSettings":
+        if not self.debug and not self.public_base_url.startswith("https://"):
+            raise ValueError(
+                "DJANGO__PUBLIC_BASE_URL must use https:// when DJANGO__DEBUG=False"
+            )
+        return self    
 
 class DatabaseSettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="DB_")
@@ -121,8 +163,21 @@ class RedisSettings(_BaseDomainSettings):
 class SecuritySettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="SECURITY_")
 
-    api_token: NonEmptySecretStr
+    api_token: ApiTokenSecretStr
     rate_limit_per_minute: Annotated[int, Field(gt=0)] = 60
+    auth_rate_limit_per_minute: Annotated[int, Field(gt=0)] = 10
+    otp_ttl_seconds: Annotated[int, Field(ge=60, le=3600)] = 600
+    otp_max_attempts: Annotated[int, Field(ge=1, le=10)] = 5
+    otp_resend_cooldown_seconds: Annotated[int, Field(ge=10, le=600)] = 60
+    password_reset_ttl_seconds: Annotated[int, Field(ge=300, le=172800)] = 86400
+
+    @model_validator(mode="after")
+    def validate_otp_timings(self) -> "SecuritySettings":
+        if self.otp_resend_cooldown_seconds >= self.otp_ttl_seconds:
+            raise ValueError(
+                "SECURITY_OTP_RESEND_COOLDOWN_SECONDS must be < SECURITY_OTP_TTL_SECONDS"
+            )
+        return self
 
 
 class ExchangeSettings(_BaseDomainSettings):

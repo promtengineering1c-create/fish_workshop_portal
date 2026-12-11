@@ -8,6 +8,10 @@ from typing import Any
 from django import forms
 from django.core.exceptions import ValidationError
 
+from core.exceptions import InvalidPhoneError
+from core.phones import normalize_ru_phone
+from core.security import DEFAULT_OTP_DIGITS
+
 
 class HoneypotMixin:
     """
@@ -59,6 +63,190 @@ class EmailPriceForm(HoneypotMixin, forms.Form):
         ),
     )
 
-# TBD(depends: stages 7-8): Формы регистрации, входа, 3-шаговой анкеты подписки 
-# и сброса пароля будут добавлены при реализации account_service и subscription_service.
+class RegisterForm(HoneypotMixin, forms.Form):
+    email = forms.EmailField(
+        label="Email",
+        widget=forms.EmailInput(
+            attrs={
+                "placeholder": "example@domain.com",
+                "autocomplete": "email",
+                "required": True,
+            }
+        ),
+    )
+    password1 = forms.CharField(
+        label="Пароль",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "required": True,
+            }
+        ),
+    )
+    password2 = forms.CharField(
+        label="Повторите пароль",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "required": True,
+            }
+        ),
+    )
+    request_order_access = forms.BooleanField(
+        label="Запросить допуск к оформлению заявок",
+        required=False,
+    )
+    phone = forms.CharField(
+        label="Телефон (для допуска к заявкам)",
+        required=False,
+        max_length=32,
+        widget=forms.TextInput(
+            attrs={
+                "type": "tel",
+                "placeholder": "+7 (999) 123-45-67",
+                "autocomplete": "tel",
+            }
+        ),
+    )
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or {}
+        password1 = cleaned.get("password1")
+        password2 = cleaned.get("password2")
+        if password1 and password2 and password1 != password2:
+            self.add_error("password2", "Пароли не совпадают.")
+
+        request_access = bool(cleaned.get("request_order_access"))
+        raw_phone = (cleaned.get("phone") or "").strip()
+        if request_access and not raw_phone:
+            self.add_error(
+                "phone",
+                "Для запроса допуска к заявкам необходимо указать номер телефона.",
+            )
+        elif raw_phone:
+            try:
+                cleaned["phone"] = normalize_ru_phone(raw_phone)
+            except InvalidPhoneError as exc:
+                self.add_error("phone", str(exc))
+        else:
+            cleaned["phone"] = ""
+
+        return cleaned
+
+
+class LoginForm(HoneypotMixin, forms.Form):
+    email = forms.EmailField(
+        label="Email",
+        widget=forms.EmailInput(
+            attrs={
+                "placeholder": "example@domain.com",
+                "autocomplete": "email",
+                "required": True,
+            }
+        ),
+    )
+    password = forms.CharField(
+        label="Пароль",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "current-password",
+                "required": True,
+            }
+        ),
+    )
+
+
+class VerifyEmailOtpForm(forms.Form):
+    code = forms.CharField(
+        label="Код подтверждения из письма",
+        max_length=16,
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "numeric",
+                "autocomplete": "one-time-code",
+                "placeholder": "0" * DEFAULT_OTP_DIGITS,
+                "required": True,
+            }
+        ),
+    )
+
+    def clean_code(self) -> str:
+        raw = (self.cleaned_data.get("code") or "").strip()
+        if len(raw) != DEFAULT_OTP_DIGITS or not raw.isdigit():
+            raise ValidationError(
+                f"Введите {DEFAULT_OTP_DIGITS}-значный цифровой код из письма.",
+                code="invalid_otp_format",
+            )
+        return raw
+
+
+class PasswordResetRequestForm(HoneypotMixin, forms.Form):
+    email = forms.EmailField(
+        label="Email",
+        widget=forms.EmailInput(
+            attrs={
+                "placeholder": "example@domain.com",
+                "autocomplete": "email",
+                "required": True,
+            }
+        ),
+    )
+
+
+class PasswordResetConfirmForm(forms.Form):
+    new_password1 = forms.CharField(
+        label="Новый пароль",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "required": True,
+            }
+        ),
+    )
+    new_password2 = forms.CharField(
+        label="Повторите новый пароль",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "required": True,
+            }
+        ),
+    )
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or {}
+        p1 = cleaned.get("new_password1")
+        p2 = cleaned.get("new_password2")
+        if p1 and p2 and p1 != p2:
+            self.add_error("new_password2", "Пароли не совпадают.")
+        return cleaned
+
+
+class OrderAccessRequestForm(forms.Form):
+    phone = forms.CharField(
+        label="Номер телефона",
+        max_length=32,
+        widget=forms.TextInput(
+            attrs={
+                "type": "tel",
+                "placeholder": "+7 (999) 123-45-67",
+                "autocomplete": "tel",
+                "required": True,
+            }
+        ),
+    )
+
+    def clean_phone(self) -> str:
+        raw = (self.cleaned_data.get("phone") or "").strip()
+        try:
+            return normalize_ru_phone(raw)
+        except InvalidPhoneError as exc:
+            raise ValidationError(str(exc), code="invalid_phone") from exc
+
+# TBD(depends: stage 10): Формы 3-шаговой анкеты подписки будут добавлены при реализации subscription_service.
 
