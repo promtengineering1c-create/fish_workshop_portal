@@ -36,7 +36,7 @@ class UserRepository:
     """Операции чтения и создания записей User."""
 
     def get_by_id(self, user_id: int) -> User | None:
-        
+         return User.objects.filter(pk=user_id).first()        
         
     def get_by_id_for_update(self, user_id: int) -> User | None:
         return User.objects.select_for_update().filter(pk=user_id).first()    
@@ -83,9 +83,11 @@ class UserRepository:
         user.email_verified_at = verified_at
         user.save(update_fields=["is_email_verified", "email_verified_at", "updated_at"])
 
+
     def update_password(self, user: User, raw_password: str) -> None:
         user.set_password(raw_password)
         user.save(update_fields=["password", "updated_at"])
+
 
     def update_order_access(
         self,
