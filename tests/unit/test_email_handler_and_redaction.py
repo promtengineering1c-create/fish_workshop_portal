@@ -6,10 +6,11 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any
 from unittest.mock import MagicMock
 
-from django.contrib import admin
 from django.utils import timezone
 import pytest
 
+from backoffice.site import WorkshopAdminSite
+from backoffice.tasks import BackgroundTaskAdmin
 from cli.handlers import (
     SEND_EMAIL_SCHEMA_VERSION,
     SEND_EMAIL_TASK_TYPE,
@@ -18,7 +19,6 @@ from cli.handlers import (
 from cli.worker_runner import WorkerRunner
 from core.dto import EmailMessageData, TaskContext
 from core.exceptions import PermanentTaskError, TransientTaskError
-from db.tasks.admin import BackgroundTaskAdmin
 from db.tasks.models import BackgroundTask, TaskStatus
 from db.tasks.repositories import (
     REDACT_ON_FINISH_KEY,
@@ -200,7 +200,9 @@ def test_task_repository_redacts_payload_and_admin_masks_it() -> None:
         max_attempts=3,
     )
     # До завершения в админке payload уже замаскирован
-    task_admin = BackgroundTaskAdmin(BackgroundTask, admin.site)
+    task_admin = BackgroundTaskAdmin(BackgroundTask, WorkshopAdminSite())
+    assert "payload" not in task_admin.fields
+    assert "safe_payload" in task_admin.fields
     assert task_admin.safe_payload(task_done) == "[REDACTED]"
 
     assert repo.mark_done(

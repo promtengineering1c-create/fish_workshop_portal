@@ -33,7 +33,6 @@ class _ReadOnlyExchangeAdmin(admin.ModelAdmin):
         return False
 
 
-@admin.register(ExchangeInboundPacket)
 class ExchangeInboundPacketAdmin(_ReadOnlyExchangeAdmin):
     list_display = (
         "id",
@@ -59,7 +58,6 @@ class ExchangeInboundPacketAdmin(_ReadOnlyExchangeAdmin):
     )
 
 
-@admin.register(ExchangeOutboxEvent)
 class ExchangeOutboxEventAdmin(_ReadOnlyExchangeAdmin):
     list_display = (
         "id",

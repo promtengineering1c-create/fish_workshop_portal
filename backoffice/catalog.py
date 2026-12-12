@@ -21,7 +21,7 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import URLPattern, path
 
-from config.container import get_catalog_service
+from backoffice.site import WorkshopAdminSite
 from core.exceptions import (
     CatalogFileTooLargeError,
     CatalogParseError,
@@ -78,8 +78,9 @@ class CatalogImportForm(forms.Form):
         return uploaded
 
 
-@admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
+    admin_site: WorkshopAdminSite
+
     list_display = (
         "sort_order",
         "category",
@@ -143,7 +144,7 @@ class ProductAdmin(admin.ModelAdmin):
             if form.is_valid():
                 uploaded: UploadedFile = form.cleaned_data["file"]
                 try:
-                    result = get_catalog_service().import_from_xlsx(uploaded.file)
+                    result = self.admin_site.catalog_service.import_from_xlsx(uploaded.file)
                 except (CatalogFileTooLargeError, EmptyCatalogError) as exc:
                     logger.warning(
                         "Admin XLSX import rejected (%s) by %s: %s",

@@ -204,7 +204,7 @@ class ExchangeError(FishWorkshopError):
     """Базовое исключение интеграционной шины 1С <-> Django."""
 
 
-class ExchangeConflictError(ExchangeError):
+class ExchangePacketConflictError(ExchangeError):
     """Повторный packet_id с отличным каноническим payload_sha256 (HTTP 409)."""
 
 

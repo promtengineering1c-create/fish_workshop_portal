@@ -11,7 +11,6 @@ from db.tasks.models import BackgroundTask
 from db.tasks.repositories import REDACT_ON_FINISH_KEY, REDACTED_PAYLOAD_KEY
 
 
-@admin.register(BackgroundTask)
 class BackgroundTaskAdmin(admin.ModelAdmin):
     list_display = (
         "id",
@@ -35,7 +34,6 @@ class BackgroundTaskAdmin(admin.ModelAdmin):
         "task_type",
         "schema_version",
         "status",
-        "payload",
         "safe_payload",
         "result",
         "attempts",
@@ -59,7 +57,6 @@ class BackgroundTaskAdmin(admin.ModelAdmin):
         ):
             return "[REDACTED]"
         return obj.payload
-
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

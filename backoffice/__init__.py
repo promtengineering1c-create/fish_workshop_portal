@@ -1,0 +1,1 @@
+"""Слой доставки Django Admin (backoffice), изолированный от db/."""

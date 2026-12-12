@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone as dt_timezone
 import re
 
-from django.contrib import admin
 from django.test import RequestFactory
 import pytest
 
+from backoffice.site import WorkshopAdminSite
+from backoffice.users import UserAdmin
 from core.exceptions import (
     ActionTokenAttemptsExceededError,
     ActionTokenExpiredError,
@@ -26,7 +27,6 @@ from db.exchange.models import ExchangeOutboxEvent, OutboxStatus
 from db.exchange.repositories import ExchangeRepository
 from db.tasks.models import BackgroundTask
 from db.tasks.repositories import REDACT_ON_FINISH_KEY, TaskRepository
-from db.users.admin import UserAdmin
 from db.users.models import OrderAccessStatus, User
 from db.users.repositories import ActionTokenRepository, UserRepository
 from services.account_service import AccountService
@@ -312,7 +312,8 @@ def test_user_admin_save_model_emits_client_sync_only_on_status_change() -> None
     user = service.register("adminmod@example.com", "StrongPass123!")
     service.verify_email_otp(user.pk, _extract_last_otp())
 
-    user_admin = UserAdmin(User, admin.site)
+    site = WorkshopAdminSite(account_service_factory=lambda: service)
+    user_admin = UserAdmin(User, site)
     request = RequestFactory().post("/admin/users/user/")
 
     # Изменяем телефон и одновременно одобряем допуск -> в outbox уходит актуальный телефон

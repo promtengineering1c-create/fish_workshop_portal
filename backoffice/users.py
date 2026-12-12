@@ -1,8 +1,15 @@
+from __future__ import annotations
+
+from typing import Any
+
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import BaseUserCreationForm, UserChangeForm
+from django.db import transaction
+from django.http import HttpRequest
 
-from db.users.models import User
+from backoffice.site import WorkshopAdminSite
+from db.users.models import OrderAccessStatus, User
 
 
 class CustomUserCreationForm(BaseUserCreationForm):
@@ -19,6 +26,8 @@ class CustomUserChangeForm(UserChangeForm):
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
+    admin_site: WorkshopAdminSite
+
     form = CustomUserChangeForm
     add_form = CustomUserCreationForm
 
@@ -27,6 +36,7 @@ class UserAdmin(BaseUserAdmin):
         "email",
         "is_email_verified",
         "subscription_status",
+        "order_access_status",
         "is_verified_b2b",
         "is_staff",
         "is_active",
@@ -35,6 +45,7 @@ class UserAdmin(BaseUserAdmin):
     list_filter = (
         "is_email_verified",
         "subscription_status",
+        "order_access_status",
         "is_verified_b2b",
         "is_staff",
         "is_superuser",
@@ -45,6 +56,7 @@ class UserAdmin(BaseUserAdmin):
         "is_email_verified",
         "email_verified_at",
         "subscription_status",
+        "order_access_status",
         "consent_given_at",
         "unsubscribed_at",
         "marketing_profile",
@@ -102,3 +114,35 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+    def save_model(
+        self,
+        request: HttpRequest,
+        obj: User,
+        form: Any,
+        change: bool,
+    ) -> None:
+        if not change or obj.pk is None:
+            super().save_model(request, obj, form, change)
+            return
+
+        with transaction.atomic():
+            previous_status = (
+                User.objects.select_for_update()
+                .filter(pk=obj.pk)
+                .values_list("order_access_status", flat=True)
+                .first()
+            )
+            new_status = OrderAccessStatus(obj.order_access_status)
+            if previous_status is None or previous_status == new_status:
+                super().save_model(request, obj, form, change)
+                return
+
+            obj.order_access_status = previous_status
+            super().save_model(request, obj, form, change)
+            self.admin_site.account_service.set_order_access_status(
+                obj.pk,
+                new_status,
+                source="admin",
+            )
+            obj.order_access_status = new_status

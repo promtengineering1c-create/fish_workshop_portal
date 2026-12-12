@@ -36,7 +36,7 @@ class UserRepository:
     """Операции чтения и создания записей User."""
 
     def get_by_id(self, user_id: int) -> User | None:
-         return User.objects.filter(pk=user_id).first()        
+        return User.objects.filter(pk=user_id).first()        
         
     def get_by_id_for_update(self, user_id: int) -> User | None:
         return User.objects.select_for_update().filter(pk=user_id).first()    
@@ -195,7 +195,7 @@ class ActionTokenRepository:
                 token.save(update_fields=["status", "invalidated_at", "updated_at"])
                 return OtpConsumeStatus.OK
 
-            token.attempts = 1
+            token.attempts += 1
             if token.attempts >= token.max_attempts:
                 token.status = TokenStatus.EXHAUSTED
                 token.invalidated_at = current_time
