@@ -6,6 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 import threading
 from typing import Any
+from unittest.mock import MagicMock
 
 from django.core.management import call_command
 from django.db import OperationalError, connection
@@ -24,7 +25,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 def test_worker_runner_validates_init_arguments(tmp_path: Path) -> None:
     repo = TaskRepository()
-    handlers = build_task_handlers()
+    handlers = build_task_handlers(mailer=MagicMock())
     hb = tmp_path / "hb"
 
     with pytest.raises(ValueError, match="poll_interval"):
@@ -46,7 +47,7 @@ def test_worker_runner_validates_init_arguments(tmp_path: Path) -> None:
 def test_calculate_backoff_seconds_is_exponential_and_capped(tmp_path: Path) -> None:
     runner = WorkerRunner(
         repository=TaskRepository(),
-        handlers=build_task_handlers(),
+        handlers=build_task_handlers(mailer=MagicMock()),
         backoff_base_seconds=30,
         backoff_max_seconds=100,
         heartbeat_path=tmp_path / "hb",
@@ -232,7 +233,7 @@ def test_persist_outcome_retries_once_after_db_connection_error(
 
     runner = WorkerRunner(
         repository=repo,
-        handlers=build_task_handlers(),
+        handlers=build_task_handlers(mailer=MagicMock()),
         heartbeat_path=tmp_path / "hb",
         now_fn=lambda: now,
     )
@@ -254,7 +255,7 @@ def test_run_worker_management_command_once(
 
     runner = WorkerRunner(
         repository=repo,
-        handlers=build_task_handlers(),
+        handlers=build_task_handlers(mailer=MagicMock()),
         heartbeat_path=hb,
     )
     monkeypatch.setattr(

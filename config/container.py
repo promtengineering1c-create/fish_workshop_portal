@@ -183,4 +183,13 @@ def get_worker_runner() -> WorkerRunner:
     )
 
 
+def clear_caches() -> None:
+    """Сбрасывает кэш всех @lru_cache-фабрик, объявленных в этом модуле."""
+    for obj in globals().values():
+        if getattr(obj, "__module__", None) != __name__:
+            continue
+        cache_clear = getattr(obj, "cache_clear", None)
+        if callable(cache_clear):
+            cache_clear()
+
 # TBD(depends: stage 12 adapters): factory functions for IChannelAdapter

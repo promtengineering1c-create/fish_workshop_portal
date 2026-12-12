@@ -9,21 +9,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from config.container import (
-    get_captcha_provider,
-    get_catalog_repository,
-    get_catalog_service,
-    get_catalog_xlsx_parser,
-    get_exchange_processor,
-    get_exchange_repository,
-    get_mailer,
-    get_rate_limiter,
-    get_storage,
-    get_task_repository,
-    get_user_repository,
-    get_xlsx_price_generator,
-    get_xlsx_renderer,
-)
+from config.container import clear_caches
 from config.env import (
     AppConfig,
     CaptchaSettings,
@@ -49,28 +35,9 @@ def reset_container_cache(settings: Any, tmp_path: Path) -> Generator[None, None
     static_dir.mkdir(parents=True, exist_ok=True)
     settings.STATIC_ROOT = static_dir
 
-    factories = (
-        get_storage,
-        get_catalog_xlsx_parser,
-        get_xlsx_renderer,
-        get_catalog_repository,
-        get_catalog_service,
-        get_xlsx_price_generator,
-        get_rate_limiter,
-        get_captcha_provider,
-        get_mailer,
-        get_task_repository,
-        get_user_repository,
-        get_action_token_repository,
-        get_exchange_repository,
-        get_account_service,
-        get_exchange_processor,
-   )
-    for factory in factories:
-        factory.cache_clear()
+    clear_caches()
     yield
-    for factory in factories:
-        factory.cache_clear()
+    clear_caches()
 
 
 @pytest.fixture

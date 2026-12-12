@@ -112,7 +112,7 @@ def test_django_settings_public_base_url_validation() -> None:
 
 
 def test_security_settings_api_token_min_length_and_otp_timings() -> None:
-    for bad_token in ("", "   ", "short-token", "   "  "a" * 31  "   "):
+    for bad_token in ("", "   ", "short-token", "   " + "a" * 31 + "   "):
         with pytest.raises(ValidationError):
             SecuritySettings(api_token=bad_token, _env_file=())
 
@@ -134,7 +134,11 @@ def test_security_settings_api_token_min_length_and_otp_timings() -> None:
             _env_file=(),
         )        
 
-def test_database_settings_invalid_port(tmp_path: Path) -> None:
+def test_database_settings_invalid_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text(
         "DB_HOST=localhost\nDB_PORT=70000\nDB_NAME=test\nDB_USER=test\nDB_PASSWORD=secret\n",
@@ -145,7 +149,10 @@ def test_database_settings_invalid_port(tmp_path: Path) -> None:
         DatabaseSettings(_env_file=(env_file,))
 
 
-def test_redis_settings_valid_and_invalid_urls(tmp_path: Path) -> None:
+def test_redis_settings_valid_and_invalid_urls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("REDIS_URL", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text("REDIS_URL=http://localhost:6379\n", encoding="utf-8")
 

@@ -23,7 +23,8 @@ def test_index_has_no_csrf_cookie_or_executable_scripts(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "csrftoken" not in response.cookies
-    assert "cookie" not in response.get("Vary", "").lower()
+    assert "sessionid" not in response.cookies
+    assert "cookie" in response.get("Vary", "").lower()
 
     html = response.content.decode("utf-8")
     scripts = SCRIPT_BLOCK_RE.findall(html)

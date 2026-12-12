@@ -138,6 +138,7 @@ class ActionTokenRepository:
                 purpose=purpose,
                 status=TokenStatus.ACTIVE,
                 token_hash=token_hash,
+                issued_at=current_time,
                 expires_at=expires_at,
                 max_attempts=max_attempts,
             )

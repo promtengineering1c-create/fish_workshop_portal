@@ -238,7 +238,7 @@ class AccountService:
                 user.pk, TokenPurpose.EMAIL_VERIFY
             )
             if active_token is not None:
-                elapsed = (now - active_token.created_at).total_seconds()
+                elapsed = (now - active_token.issued_at).total_seconds()
                 remaining = self._otp_resend_cooldown_seconds - elapsed
                 if remaining > 0:
                     raise ResendCooldownError(math.ceil(remaining))

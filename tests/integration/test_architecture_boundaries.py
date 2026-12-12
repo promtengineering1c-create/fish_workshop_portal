@@ -63,7 +63,7 @@ def test_layer_import_boundaries() -> None:
                     root = node.module.split(".", 1)[0]
                     if root in forbidden:
                         violations.append(f"{rel}:{node.lineno} imports from {node.module}")
-    assert violations == [], "Нарушение границ слоев:\n"  "\n".join(violations)
+    assert violations == [], "Нарушение границ слоев:\n" + "\n".join(violations)
 
 
 def test_no_admin_modules_inside_db_layer() -> None:
@@ -109,8 +109,9 @@ def test_no_default_admin_site_or_register_decorator() -> None:
 
 
 def test_workshop_admin_site_registry_and_django_checks() -> None:
-    # При SimpleAdminConfig дефолтный admin.site обязан оставаться пустым.
-    assert admin.site._registry == {}
+    # Импорт django.contrib.auth.admin регистрирует Group на дефолтном admin.site;
+    # ни одна модель проекта на дефолтный admin.site попадать не должна.
+    assert set(admin.site._registry.keys()) <= {Group}
 
     site = build_admin_site()
     errors = site.check(app_configs=None)

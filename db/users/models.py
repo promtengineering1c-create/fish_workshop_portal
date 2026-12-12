@@ -16,6 +16,7 @@ from django.contrib.auth.models import (
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from core.models import TimeStampedModel
 
@@ -250,6 +251,7 @@ class UserActionToken(TimeStampedModel):
         default=TokenStatus.ACTIVE,
     )
     token_hash = models.CharField("Хеш токена", max_length=64)
+    issued_at = models.DateTimeField("Выпущен", default=timezone.now)
     expires_at = models.DateTimeField("Истекает")
     invalidated_at = models.DateTimeField("Время погашения", null=True, blank=True)
     attempts = models.PositiveSmallIntegerField("Попытки", default=0)

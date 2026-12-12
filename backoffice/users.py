@@ -24,7 +24,6 @@ class CustomUserChangeForm(UserChangeForm):
         fields = "__all__"
 
 
-@admin.register(User)
 class UserAdmin(BaseUserAdmin):
     admin_site: WorkshopAdminSite
 
