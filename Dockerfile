@@ -19,6 +19,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN DJANGO__SECRET_KEY=build-dummy-key \
     DJANGO__DEBUG=False \
     DJANGO__ALLOWED_HOSTS=localhost \
+    DJANGO__PUBLIC_BASE_URL=https://localhost \
     APP_ENV=production \
     DB_HOST=db-dummy \
     DB_PORT=5432 \
@@ -26,7 +27,7 @@ RUN DJANGO__SECRET_KEY=build-dummy-key \
     DB_USER=dummy_user \
     DB_PASSWORD=dummy_pass \
     REDIS_URL=redis://dummy-redis:6379/0 \
-    SECURITY_API_TOKEN=dummy-token \
+    SECURITY_API_TOKEN=build-dummy-api-token-0123456789ab \
     CAPTCHA_SECRET_KEY=dummy-captcha \
     SMTP_HOST=dummy-smtp \
     SMTP_USER=dummy \
