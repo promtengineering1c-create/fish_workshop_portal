@@ -106,7 +106,7 @@ def request_order_access_view(request: HttpRequest) -> HttpResponse:
 
     request_access = bool(form.cleaned_data["request_order_access"])
     try:
-       if request_access:
+        if request_access:
             get_account_service().request_order_access(
                 request.user.pk,
                 form.cleaned_data["phone"],
@@ -130,7 +130,7 @@ def request_order_access_view(request: HttpRequest) -> HttpResponse:
         messages.error(request, str(exc))
         return redirect("web:account_dashboard")
 
-   if request_access:
+    if request_access:
         messages.success(
             request,
             "Заявка на допуск к оформлению заказов отправлена на проверку.",
