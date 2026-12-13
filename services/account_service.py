@@ -44,17 +44,17 @@ from core.security import (
 from db.exchange.repositories import ExchangeRepository
 from db.tasks.repositories import REDACT_ON_FINISH_KEY, TaskRepository
 from db.users.models import (
-    _UNSET,
     OrderAccessStatus,
     TokenPurpose,
     User,
     UserManager,
-    _UnsetType,
 )
 from db.users.repositories import (
+    _UNSET,
     ActionTokenRepository,
     OtpConsumeStatus,
     UserRepository,
+    _UnsetType,
 )
 
 _SEND_EMAIL_TASK_TYPE = "send_email"
