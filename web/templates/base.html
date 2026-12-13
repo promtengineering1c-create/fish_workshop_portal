@@ -44,9 +44,6 @@
             <div class="nav-auth">
                 {% if request.user.is_authenticated %}
                     <a href="{% url 'web:account_dashboard' %}">Личный кабинет</a>
-                    {% if not request.user.is_email_verified %}
-                        <a href="{% url 'web:verify_email' %}">Подтвердить Email</a>
-                    {% endif %}
                     <form method="post" action="{% url 'web:logout' %}" class="inline-logout-form">
                         {% csrf_token %}
                         <button type="submit">Выйти</button>

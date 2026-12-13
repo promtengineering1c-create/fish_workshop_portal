@@ -85,18 +85,15 @@ class RegisterForm(HoneypotMixin, forms.Form):
         ),
     )
     password2 = forms.CharField(
-        label="Повторите пароль",
+        label="Подтвердите пароль",
         strip=False,
         widget=forms.PasswordInput(
             attrs={
+                "placeholder": "Подтвердите пароль",
                 "autocomplete": "new-password",
                 "required": True,
             }
         ),
-    )
-    request_order_access = forms.BooleanField(
-        label="Запросить допуск к оформлению заявок",
-        required=False,
     )
     phone = forms.CharField(
         label="Телефон (для допуска к заявкам)",
@@ -109,6 +106,10 @@ class RegisterForm(HoneypotMixin, forms.Form):
                 "autocomplete": "tel",
             }
         ),
+    )
+    request_order_access = forms.BooleanField(
+        label="Запросить допуск к оформлению заявок",
+        required=False,
     )
 
     def clean(self) -> dict[str, Any]:
@@ -229,24 +230,39 @@ class PasswordResetConfirmForm(forms.Form):
 
 class OrderAccessRequestForm(forms.Form):
     phone = forms.CharField(
-        label="Номер телефона",
+        label="Телефон (для допуска к заявкам)",
+        required=False,
         max_length=32,
         widget=forms.TextInput(
             attrs={
                 "type": "tel",
                 "placeholder": "+7 (999) 123-45-67",
                 "autocomplete": "tel",
-                "required": True,
             }
         ),
     )
+    request_order_access = forms.BooleanField(
+        label="Запросить допуск к оформлению заявок",
+        required=False,
+    )
 
-    def clean_phone(self) -> str:
-        raw = (self.cleaned_data.get("phone") or "").strip()
-        try:
-            return normalize_ru_phone(raw)
-        except InvalidPhoneError as exc:
-            raise ValidationError(str(exc), code="invalid_phone") from exc
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or {}
+        request_access = bool(cleaned.get("request_order_access"))
+        raw_phone = (cleaned.get("phone") or "").strip()
+        if request_access and not raw_phone:
+            self.add_error(
+                "phone",
+                "Для запроса допуска к заявкам необходимо указать номер телефона.",
+            )
+        elif raw_phone:
+            try:
+                cleaned["phone"] = normalize_ru_phone(raw_phone)
+            except InvalidPhoneError as exc:
+                self.add_error("phone", str(exc))
+        else:
+            cleaned["phone"] = ""
+        return cleaned
 
 # TBD(depends: stage 10): Формы 3-шаговой анкеты подписки будут добавлены при реализации subscription_service.
 

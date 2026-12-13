@@ -170,12 +170,17 @@ class SecuritySettings(_BaseDomainSettings):
     otp_max_attempts: Annotated[int, Field(ge=1, le=10)] = 5
     otp_resend_cooldown_seconds: Annotated[int, Field(ge=10, le=600)] = 60
     password_reset_ttl_seconds: Annotated[int, Field(ge=300, le=172800)] = 86400
+    unverified_user_ttl_seconds: Annotated[int, Field(ge=3600, le=604800)] = 86400
 
     @model_validator(mode="after")
     def validate_otp_timings(self) -> "SecuritySettings":
         if self.otp_resend_cooldown_seconds >= self.otp_ttl_seconds:
             raise ValueError(
                 "SECURITY_OTP_RESEND_COOLDOWN_SECONDS must be < SECURITY_OTP_TTL_SECONDS"
+            )
+        if self.unverified_user_ttl_seconds <= self.otp_ttl_seconds:
+            raise ValueError(
+                "SECURITY_UNVERIFIED_USER_TTL_SECONDS must be > SECURITY_OTP_TTL_SECONDS"
             )
         return self
 

@@ -9,6 +9,7 @@ import hmac
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.db.models.functions import Lower
 from django.utils import timezone
 
@@ -20,6 +21,13 @@ from db.users.models import (
     UserActionToken,
     UserManager,
 )
+
+
+class _UnsetType:
+    pass
+
+
+_UNSET = _UnsetType()
 
 
 class OtpConsumeStatus(StrEnum):
@@ -95,13 +103,85 @@ class UserRepository:
         status: OrderAccessStatus,
         *,
         phone: str | None = None,
+        changed_at: datetime | None | _UnsetType = _UNSET,
     ) -> None:
-        update_fields = ["order_access_status", "updated_at"]
+        update_fields = ["order_access_status", "order_status_changed_at", "updated_at"]
         user.order_access_status = status
+        user.order_status_changed_at = (
+            timezone.now() if isinstance(changed_at, _UnsetType) else changed_at
+        )
         if phone is not None:
             user.phone = phone
             update_fields.append("phone")
         user.save(update_fields=update_fields)
+
+    def update_phone(self, user: User, phone: str) -> None:
+        user.phone = phone
+        user.save(update_fields=["phone", "updated_at"])
+
+    @staticmethod
+    def _stale_unverified_queryset(*, cutoff: datetime, now: datetime) -> Any:
+        live_tokens = UserActionToken.objects.filter(
+            user_id=OuterRef("pk"),
+            status=TokenStatus.ACTIVE,
+            expires_at__gt=now,
+        )
+        return User.objects.filter(
+            is_email_verified=False,
+            created_at__lt=cutoff,
+            is_staff=False,
+            is_superuser=False,
+            is_verified_b2b=False,
+            order_access_status__in=(
+                OrderAccessStatus.NONE,
+                OrderAccessStatus.PENDING,
+            ),
+            order_status_changed_at__isnull=True,
+        ).exclude(Exists(live_tokens))
+
+    def delete_if_expired_unverified(
+        self,
+        user: User,
+        *,
+        cutoff: datetime,
+        now: datetime,
+    ) -> bool:
+        """
+        Удаляет заблокированную строку User, если она удовлетворяет критериям
+        просроченной неподтвержденной регистрации. Вызывается в transaction.atomic().
+        """
+        if not self._stale_unverified_queryset(cutoff=cutoff, now=now).filter(
+            pk=user.pk
+        ).exists():
+            return False
+        user.delete()
+        return True
+
+    def purge_unverified_users(
+        self,
+        *,
+        cutoff: datetime,
+        now: datetime,
+        batch_size: int = 500,
+    ) -> int:
+        """Батчами удаляет просроченные неподтвержденные учетные записи под SKIP LOCKED."""
+        if batch_size <= 0:
+            raise ValueError("batch_size must be > 0")
+
+        total_deleted = 0
+        while True:
+            with transaction.atomic():
+                user_ids = list(
+                    self._stale_unverified_queryset(cutoff=cutoff, now=now)
+                    .select_for_update(skip_locked=True)
+                    .order_by("id")
+                    .values_list("id", flat=True)[:batch_size]
+                )
+                if not user_ids:
+                    break
+                User.objects.filter(pk__in=user_ids).delete()
+                total_deleted += len(user_ids)
+        return total_deleted    
 
 
 class ActionTokenRepository:

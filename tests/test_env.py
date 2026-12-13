@@ -122,6 +122,7 @@ def test_security_settings_api_token_min_length_and_otp_timings() -> None:
     assert valid.otp_max_attempts == 5
     assert valid.otp_resend_cooldown_seconds == 60
     assert valid.password_reset_ttl_seconds == 86400
+    assert valid.unverified_user_ttl_seconds == 86400
 
     with pytest.raises(
         ValidationError,
@@ -132,7 +133,18 @@ def test_security_settings_api_token_min_length_and_otp_timings() -> None:
             otp_ttl_seconds=60,
             otp_resend_cooldown_seconds=60,
             _env_file=(),
-        )        
+        )
+
+    with pytest.raises(
+        ValidationError,
+        match="SECURITY_UNVERIFIED_USER_TTL_SECONDS must be > SECURITY_OTP_TTL_SECONDS",
+    ):
+        SecuritySettings(
+            api_token="a" * 32,
+            otp_ttl_seconds=3600,
+            unverified_user_ttl_seconds=3600,
+            _env_file=(),
+        )            
 
 def test_database_settings_invalid_port(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

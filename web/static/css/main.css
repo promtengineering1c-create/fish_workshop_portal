@@ -498,6 +498,17 @@ header {
     cursor: pointer;
 }
 
+.field-help-list {
+    margin: 0.4rem 0 0 1.2rem;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    color: var(--color-text-muted);
+}
+
+.field-help-list li {
+    margin-bottom: 0.2rem;
+}
+
 .form-errors,
 .errorlist {
     list-style: none;

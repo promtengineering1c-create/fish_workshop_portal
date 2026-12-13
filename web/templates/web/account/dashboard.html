@@ -10,14 +10,7 @@
 
     <dl class="account-summary">
         <dt>Email</dt>
-        <dd>
-            {{ account_user.email }}
-            {% if account_user.is_email_verified %}
-                (подтвержден)
-            {% else %}
-                (не подтвержден — <a href="{% url 'web:verify_email' %}">ввести код</a>)
-            {% endif %}
-        </dd>
+        <dd>{{ account_user.email }}</dd>
 
         {% if account_user.phone %}
             <dt>Телефон</dt>
@@ -28,15 +21,13 @@
         <dd>{{ account_user.get_order_access_status_display }}</dd>
     </dl>
 
-    {% if not account_user.is_email_verified %}
-        <p>Чтобы подать заявку на допуск к заказам, сначала <a href="{% url 'web:verify_email' %}">подтвердите Email</a>.</p>
-    {% elif account_user.order_access_status == OrderAccessStatus.PENDING %}
+    {% if account_user.order_access_status == OrderAccessStatus.PENDING %}
         <p>Ваша заявка на допуск к оформлению заказов находится на рассмотрении.</p>
     {% elif account_user.order_access_status == OrderAccessStatus.APPROVED %}
         <p>Допуск к оформлению заявок активен.</p>
     {% elif can_request_order_access and order_access_form %}
         <div class="order-access-box">
-            <h2>Запрос допуска к заявкам</h2>
+            <h2>Контакты и допуск к заявкам</h2>
             {% if account_user.order_access_status == OrderAccessStatus.REJECTED %}
                 <p>Предыдущая заявка была отклонена. Вы можете уточнить номер телефона и отправить запрос повторно.</p>
             {% endif %}
@@ -54,7 +45,15 @@
                     {{ order_access_form.phone.errors }}
                 </div>
 
-                <button type="submit">Отправить заявку на допуск</button>
+                <div class="form-field form-field-checkbox">
+                    <label>
+                        {{ order_access_form.request_order_access }}
+                        {{ order_access_form.request_order_access.label }}
+                    </label>
+                    {{ order_access_form.request_order_access.errors }}
+                </div>
+
+                <button type="submit">Сохранить</button>
             </form>
         </div>
     {% endif %}

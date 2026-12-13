@@ -33,9 +33,7 @@ class UserAdmin(BaseUserAdmin):
     ordering = ("email",)
     list_display = (
         "email",
-        "is_email_verified",
         "subscription_status",
-        "order_access_status",
         "is_verified_b2b",
         "is_staff",
         "is_active",
@@ -69,6 +67,15 @@ class UserAdmin(BaseUserAdmin):
         (
             "Контакты и мессенджеры",
             {"fields": ("phone", "max_user_id", "tg_id", "vk_id")},
+        ),
+        (
+            "Допуск к заявкам",
+            {
+                "fields": (
+                    "order_access_status",
+                    "order_status_changed_at",
+                )
+            },
         ),
         (
             "Подписка и B2B",
@@ -137,11 +144,27 @@ class UserAdmin(BaseUserAdmin):
                 super().save_model(request, obj, form, change)
                 return
 
+            changed_data = (
+                getattr(form, "changed_data", ()) if form is not None else ()
+            )
+            manual_changed_at = "order_status_changed_at" in changed_data    
+
             obj.order_access_status = previous_status
             super().save_model(request, obj, form, change)
-            self.admin_site.account_service.set_order_access_status(
-                obj.pk,
-                new_status,
-                source="admin",
+            if manual_changed_at:
+                self.admin_site.account_service.set_order_access_status(
+                    obj.pk,
+                    new_status,
+                    source="admin",
+                    changed_at=obj.order_status_changed_at,
+                )
+            else:
+                self.admin_site.account_service.set_order_access_status(
+                    obj.pk,
+                    new_status,
+                    source="admin",
+                )
+            obj.refresh_from_db(
+                fields=["order_access_status", "order_status_changed_at", "updated_at"]
             )
             obj.order_access_status = new_status

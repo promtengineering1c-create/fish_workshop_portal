@@ -7,7 +7,7 @@
 {% block content %}
 <section class="auth-section">
     <h1>Подтверждение Email</h1>
-    <p>Введите 6-значный код, отправленный на адрес <strong>{{ request.user.email }}</strong>.</p>
+    <p>Введите 6-значный код, отправленный на адрес <strong>{{ pending_email }}</strong>.</p>
 
     <form method="post" action="{% url 'web:verify_email' %}">
         {% csrf_token %}

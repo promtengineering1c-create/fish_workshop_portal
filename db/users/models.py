@@ -141,6 +141,9 @@ class User(AbstractBaseUser, PermissionsMixin, TimeStampedModel):
         choices=OrderAccessStatus.choices,
         default=OrderAccessStatus.NONE,
         db_index=True,
+    order_status_changed_at = models.DateTimeField(
+        "Дата изменения статуса допуска", null=True, blank=True
+    )
     )
 
     # B2B-доступ (ADR-006)

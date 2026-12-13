@@ -159,6 +159,7 @@ def get_account_service() -> AccountService:
         otp_max_attempts=settings.SECURITY_OTP_MAX_ATTEMPTS,
         otp_resend_cooldown_seconds=settings.SECURITY_OTP_RESEND_COOLDOWN_SECONDS,
         password_reset_ttl_seconds=settings.SECURITY_PASSWORD_RESET_TTL_SECONDS,
+        unverified_user_ttl_seconds=settings.SECURITY_UNVERIFIED_USER_TTL_SECONDS,
     )
 
 

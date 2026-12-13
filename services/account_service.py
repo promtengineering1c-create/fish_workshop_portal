@@ -44,10 +44,12 @@ from core.security import (
 from db.exchange.repositories import ExchangeRepository
 from db.tasks.repositories import REDACT_ON_FINISH_KEY, TaskRepository
 from db.users.models import (
+    _UNSET,
     OrderAccessStatus,
     TokenPurpose,
     User,
     UserManager,
+    _UnsetType,
 )
 from db.users.repositories import (
     ActionTokenRepository,
@@ -78,12 +80,17 @@ class AccountService:
         otp_max_attempts: int = 5,
         otp_resend_cooldown_seconds: int = 60,
         password_reset_ttl_seconds: int = 86400,
+        unverified_user_ttl_seconds: int = 86400,
         now_fn: Callable[[], datetime] = timezone.now,
     ) -> None:
         if not otp_secret:
             raise ValueError("otp_secret must be non-empty")
         if not public_base_url:
             raise ValueError("public_base_url must be non-empty")
+        if unverified_user_ttl_seconds <= otp_ttl_seconds:
+            raise ValueError(
+                "unverified_user_ttl_seconds must be > otp_ttl_seconds"
+            )    
         self._user_repo = user_repository
         self._token_repo = token_repository
         self._task_repo = task_repository
@@ -94,6 +101,7 @@ class AccountService:
         self._otp_max_attempts = otp_max_attempts
         self._otp_resend_cooldown_seconds = otp_resend_cooldown_seconds
         self._password_reset_ttl_seconds = password_reset_ttl_seconds
+        self._unverified_user_ttl_seconds = unverified_user_ttl_seconds
         self._now_fn = now_fn
 
     def register(
@@ -126,20 +134,28 @@ class AccountService:
 
         self._validate_password(password, user=User(email=normalized_email))
 
-        if self._user_repo.get_by_email(normalized_email) is not None:
-            raise EmailAlreadyExistsError(
-                "Учетная запись с таким Email уже зарегистрирована."
-            )
-
         initial_order_status = (
             OrderAccessStatus.PENDING
             if request_order_access
             else OrderAccessStatus.NONE
         )
         now = self._now_fn()
+        cutoff = now - timedelta(seconds=self._unverified_user_ttl_seconds)
 
         try:
             with transaction.atomic():
+                existing = self._user_repo.get_by_email_for_update(normalized_email)
+                if existing is not None:
+                    deleted = self._user_repo.delete_if_expired_unverified(
+                        existing,
+                        cutoff=cutoff,
+                        now=now,
+                    )
+                    if not deleted:
+                        raise EmailAlreadyExistsError(
+                            "Учетная запись с таким Email уже зарегистрирована."
+                        )
+
                 user = self._user_repo.create_user(
                     email=normalized_email,
                     password=password,
@@ -155,6 +171,13 @@ class AccountService:
                 ) from exc
             raise
 
+    def get_pending_verification_user(self, user_id: int) -> User | None:
+        """Возвращает активного неподтвержденного пользователя для шага OTP-верификации."""
+        user = self._user_repo.get_by_id(user_id)
+        if user is None or not user.is_active or user.is_email_verified:
+            return None
+        return user
+    
     def authenticate_credentials(self, email: str, password: str) -> User:
         """Проверяет Email/пароль и активность аккаунта с выравниванием времени хеширования."""
         normalized_email = UserManager.normalize_email(email)
@@ -254,6 +277,7 @@ class AccountService:
             )
         normalized_phone = normalize_ru_phone(raw_phone)
 
+        now = self._now_fn()
         with transaction.atomic():
             user = self._user_repo.get_by_id_for_update(user_id)
             if user is None or not user.is_active:
@@ -275,10 +299,39 @@ class AccountService:
                 user,
                 OrderAccessStatus.PENDING,
                 phone=normalized_phone,
+                changed_at=now,
             )
             self._enqueue_client_sync(user)
             return user
 
+    def update_phone(self, user_id: int, phone: str) -> User:
+        """
+        Сохраняет телефон в ЛК без подачи заявки на допуск и без CLIENT_SYNC.
+        Запрещено при активных статусах допуска (PENDING / APPROVED).
+        """
+        raw_phone = (phone or "").strip()
+        normalized_phone = normalize_ru_phone(raw_phone) if raw_phone else ""
+
+        with transaction.atomic():
+            user = self._user_repo.get_by_id_for_update(user_id)
+            if user is None or not user.is_active:
+                raise InvalidCredentialsError("Учетная запись недоступна.")
+            if not user.is_email_verified:
+                raise EmailNotVerifiedError(
+                    "Сначала подтвердите Email, затем редактируйте профиль."
+                )
+            if user.order_access_status == OrderAccessStatus.PENDING:
+                raise OrderAccessAlreadyRequestedError(
+                    "Изменение телефона недоступно, пока заявка на допуск находится на рассмотрении."
+                )
+            if user.order_access_status == OrderAccessStatus.APPROVED:
+                raise OrderAccessAlreadyGrantedError(
+                    "Изменение телефона недоступно для клиентов с активным допуском к заявкам."
+                )
+
+            self._user_repo.update_phone(user, normalized_phone)
+            return user
+    
     def request_password_reset(self, email: str) -> None:
         """
         Запускает сброс пароля по одноразовой ссылке.
@@ -375,12 +428,17 @@ class AccountService:
         new_status: OrderAccessStatus,
         *,
         source: Literal["admin", "1c"],
+        changed_at: datetime | None | _UnsetType = _UNSET,
     ) -> bool:
         """
-        Меняет статус допуска к заявкам.
+        Меняет статус допуска к заявкам и фиксирует order_status_changed_at.
         При source='admin' эмитит CLIENT_SYNC в outbox; при source='1c' — без эхо-события.
         Возвращает True, если статус фактически изменился.
         """
+        now = self._now_fn()
+        effective_changed_at = (
+            now if isinstance(changed_at, _UnsetType) else changed_at
+        )
         with transaction.atomic():
             user = self._user_repo.get_by_id_for_update(user_id)
             if user is None:
@@ -388,7 +446,11 @@ class AccountService:
             if user.order_access_status == new_status:
                 return False
 
-            self._user_repo.update_order_access(user, new_status)
+            self._user_repo.update_order_access(
+                user,
+                new_status,
+                changed_at=effective_changed_at,
+            )
             if source == "admin":
                 self._enqueue_client_sync(user)
             return True
@@ -402,14 +464,40 @@ class AccountService:
         Применяет решение модерации из входящего пакета CLIENT_SYNC от 1С.
         Возвращает None, если пользователь с таким Email не найден (уходит в warnings).
         """
+        now = self._now_fn()
         with transaction.atomic():
             user = self._user_repo.get_by_email_for_update(email)
             if user is None:
                 return None
             if user.order_access_status != new_status:
                 self._user_repo.update_order_access(user, new_status)
+                self._user_repo.update_order_access(
+                    user,
+                    new_status,
+                    changed_at=now,
+                )
             return user
 
+    def purge_expired_unverified_users(
+        self,
+        *,
+        ttl_seconds: int | None = None,
+        batch_size: int = 500,
+    ) -> int:
+        """Удаляет неподтвержденные аккаунты старше TTL без живого токена."""
+        effective_ttl = (
+            self._unverified_user_ttl_seconds if ttl_seconds is None else ttl_seconds
+        )
+        if effective_ttl <= 0:
+            raise ValueError("ttl_seconds must be > 0")
+        now = self._now_fn()
+        cutoff = now - timedelta(seconds=effective_ttl)
+        return self._user_repo.purge_unverified_users(
+            cutoff=cutoff,
+            now=now,
+            batch_size=batch_size,
+        )
+    
     def _issue_and_enqueue_email_otp(self, user: User, *, now: datetime) -> None:
         otp_code = generate_otp_code()
         otp_hash = hash_otp_code(

@@ -14,7 +14,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import password_validators_help_texts
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -32,6 +32,7 @@ from core.exceptions import (
     ActionTokenAttemptsExceededError,
     ActionTokenExpiredError,
     ActionTokenInvalidError,
+    CaptchaProviderError,
     EmailAlreadyExistsError,
     InvalidCredentialsError,
     InvalidPhoneError,
@@ -52,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 _AUTH_BACKEND = "django.contrib.auth.backends.ModelBackend"
 _PASSWORD_RESET_SESSION_KEY = "_password_reset_token"
+PENDING_VERIFY_SESSION_KEY = "_pending_verify_user_id"
 
 
 def _captcha_context() -> dict[str, Any]:
@@ -61,10 +63,17 @@ def _captcha_context() -> dict[str, Any]:
     }
 
 
+def _register_context(form: RegisterForm) -> dict[str, Any]:
+    return {
+        "form": form,
+        "password_help_texts": password_validators_help_texts(),
+        **_captcha_context(),
+    }
+
 def _check_auth_rate_limit(request: HttpRequest, *, action: str) -> bool:
     client_ip = get_client_ip(request) or "unknown"
     key = f"auth:{action}:{client_ip}"
-    return get_rate_limiter().is_allowed(
+    return get_rate_limiter().allow(
         key,
         limit=settings.SECURITY_AUTH_RATE_LIMIT_PER_MINUTE,
     )
@@ -73,7 +82,11 @@ def _check_auth_rate_limit(request: HttpRequest, *, action: str) -> bool:
 def _verify_captcha(request: HttpRequest) -> bool:
     token = (request.POST.get("smart-token") or "").strip()
     client_ip = get_client_ip(request)
-    return get_captcha_provider().verify(token, client_ip)
+    try:
+        return get_captcha_provider().verify(token, client_ip)
+    except CaptchaProviderError:
+        logger.exception("Captcha provider error for ip=%s", client_ip or "unknown")
+        return False
 
 
 def _log_honeypot(request: HttpRequest, *, action: str) -> None:
@@ -106,6 +119,31 @@ def _get_safe_next_url(request: HttpRequest) -> str | None:
     return None
 
 
+def _resolve_pending_verify_user(
+    request: HttpRequest,
+    *,
+    login_hint: str,
+) -> tuple[Any | None, HttpResponse | None]:
+    if request.user.is_authenticated:
+        if request.user.is_email_verified:
+            request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
+            return None, redirect("web:account_dashboard")
+        return request.user, None
+
+    pending_id = request.session.get(PENDING_VERIFY_SESSION_KEY)
+    if isinstance(pending_id, bool) or not isinstance(pending_id, int):
+        request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
+        messages.info(request, login_hint)
+        return None, redirect("web:login")
+
+    user = get_account_service().get_pending_verification_user(pending_id)
+    if user is None:
+        request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
+        messages.info(request, login_hint)
+        return None, redirect("web:login")
+
+    return user, None
+
 @sensitive_post_parameters("password1", "password2")
 @never_cache
 @require_http_methods(["GET", "POST"])
@@ -117,7 +155,7 @@ def register_view(request: HttpRequest) -> HttpResponse:
         return render(
             request,
             "web/auth/register.html",
-            {"form": RegisterForm(), **_captcha_context()},
+            _register_context(RegisterForm()),
         )
 
     form = RegisterForm(request.POST)
@@ -126,7 +164,7 @@ def register_view(request: HttpRequest) -> HttpResponse:
         return render(
             request,
             "web/auth/register.html",
-            {"form": form, **_captcha_context()},
+            _register_context(form),
             status=429,
         )
 
@@ -136,13 +174,13 @@ def register_view(request: HttpRequest) -> HttpResponse:
             return render(
                 request,
                 "web/auth/register.html",
-                {"form": form, **_captcha_context()},
+                _register_context(form),
                 status=400,
             )
         return render(
             request,
             "web/auth/register.html",
-            {"form": form, **_captcha_context()},
+            _register_context(form),
         )
 
     if not _verify_captcha(request):
@@ -150,7 +188,7 @@ def register_view(request: HttpRequest) -> HttpResponse:
         return render(
             request,
             "web/auth/register.html",
-            {"form": form, **_captcha_context()},
+            _register_context(form),
         )
 
     try:
@@ -170,7 +208,7 @@ def register_view(request: HttpRequest) -> HttpResponse:
     except AccountError as exc:
         form.add_error(None, str(exc))
     else:
-        login(request, user, backend=_AUTH_BACKEND)
+        request.session[PENDING_VERIFY_SESSION_KEY] = user.pk
         messages.info(
             request,
             "Мы отправили 6-значный код подтверждения на ваш Email.",
@@ -180,7 +218,7 @@ def register_view(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "web/auth/register.html",
-        {"form": form, **_captcha_context()},
+        _register_context(form),
     )
 
 
@@ -245,10 +283,15 @@ def login_view(request: HttpRequest) -> HttpResponse:
             {"form": form, "next": next_url or "", **_captcha_context()},
         )
 
-    login(request, user, backend=_AUTH_BACKEND)
     if not user.is_email_verified:
-        messages.info(request, "Подтвердите Email, чтобы завершить настройку аккаунта.")
+        request.session[PENDING_VERIFY_SESSION_KEY] = user.pk
+        messages.info(
+            request,
+            "Подтвердите Email, чтобы завершить регистрацию. При необходимости запросите новый код.",
+        )
         return redirect("web:verify_email")
+    request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
+    login(request, user, backend=_AUTH_BACKEND)
     return redirect(next_url or settings.LOGIN_REDIRECT_URL)
 
 
@@ -259,17 +302,20 @@ def logout_view(request: HttpRequest) -> HttpResponse:
 
 
 @never_cache
-@login_required
 @require_http_methods(["GET", "POST"])
 def verify_email_view(request: HttpRequest) -> HttpResponse:
-    if request.user.is_email_verified:
-        return redirect("web:account_dashboard")
+    pending_user, redirect_resp = _resolve_pending_verify_user(
+        request,
+        login_hint="Войдите с Email и паролем, чтобы подтвердить почту или запросить новый код.",
+    )
+    if redirect_resp is not None or pending_user is None:
+        return redirect_resp or redirect("web:login")
 
     if request.method == "GET":
         return render(
             request,
             "web/auth/verify_email.html",
-            {"form": VerifyEmailOtpForm()},
+            {"form": VerifyEmailOtpForm(), "pending_email": pending_user.email},
         )
 
     form = VerifyEmailOtpForm(request.POST)
@@ -278,16 +324,20 @@ def verify_email_view(request: HttpRequest) -> HttpResponse:
         return render(
             request,
             "web/auth/verify_email.html",
-            {"form": form},
+            {"form": form, "pending_email": pending_user.email},
             status=429,
         )
 
     if not form.is_valid():
-        return render(request, "web/auth/verify_email.html", {"form": form})
+        return render(
+            request,
+            "web/auth/verify_email.html",
+            {"form": form, "pending_email": pending_user.email},
+        )
 
     try:
-        get_account_service().verify_email_otp(
-            request.user.pk,
+        verified_user = get_account_service().verify_email_otp(
+            pending_user.pk,
             form.cleaned_data["code"],
         )
     except (
@@ -299,25 +349,34 @@ def verify_email_view(request: HttpRequest) -> HttpResponse:
     except AccountError as exc:
         form.add_error(None, str(exc))
     else:
+        request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
+        login(request, verified_user, backend=_AUTH_BACKEND)
         messages.success(request, "Email успешно подтвержден.")
         return redirect("web:account_dashboard")
 
-    return render(request, "web/auth/verify_email.html", {"form": form})
+    return render(
+        request,
+        "web/auth/verify_email.html",
+        {"form": form, "pending_email": pending_user.email},
+    )
 
 
 @never_cache
-@login_required
 @require_POST
 def resend_email_otp_view(request: HttpRequest) -> HttpResponse:
-    if request.user.is_email_verified:
-        return redirect("web:account_dashboard")
+    pending_user, redirect_resp = _resolve_pending_verify_user(
+        request,
+        login_hint="Войдите с Email и паролем, чтобы запросить новый код подтверждения.",
+    )
+    if redirect_resp is not None or pending_user is None:
+        return redirect_resp or redirect("web:login")
 
     if not _check_auth_rate_limit(request, action="resend_email_otp"):
         messages.error(request, "Слишком много запросов. Повторите через минуту.")
         return redirect("web:verify_email")
 
     try:
-        get_account_service().resend_email_otp(request.user.pk)
+        get_account_service().resend_email_otp(pending_user.pk)
     except ResendCooldownError as exc:
         messages.warning(request, str(exc))
     except AccountError as exc:
@@ -479,6 +538,7 @@ def password_reset_confirm_view(request: HttpRequest) -> HttpResponse:
         return response
 
     request.session.pop(_PASSWORD_RESET_SESSION_KEY, None)
+    request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
     if request.user.is_authenticated:
         logout(request)
     messages.success(request, "Пароль успешно изменен. Войдите с новым паролем.")

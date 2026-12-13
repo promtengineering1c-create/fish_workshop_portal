@@ -10,6 +10,7 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -28,6 +29,20 @@ from core.exceptions import (
 from db.users.models import OrderAccessStatus, User
 from web.forms import OrderAccessRequestForm
 from web.http import get_client_ip
+from web.views_auth import PENDING_VERIFY_SESSION_KEY
+
+
+def _ensure_verified_user(request: HttpRequest) -> HttpResponse | None:
+    if request.user.is_email_verified:
+        return None
+    pending_user_id = request.user.pk
+    logout(request)
+    request.session[PENDING_VERIFY_SESSION_KEY] = pending_user_id
+    messages.info(
+        request,
+        "Подтвердите Email для доступа к личному кабинету.",
+    )
+    return redirect("web:verify_email")
 
 
 def _can_request_order_access(user: User) -> bool:
@@ -58,6 +73,9 @@ def _build_dashboard_context(
 @login_required
 @require_GET
 def account_dashboard_view(request: HttpRequest) -> HttpResponse:
+    unverified_redirect = _ensure_verified_user(request)
+    if unverified_redirect is not None:
+        return unverified_redirect
     context = _build_dashboard_context(request.user)
     return render(request, "web/account/dashboard.html", context)
 
@@ -66,11 +84,15 @@ def account_dashboard_view(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def request_order_access_view(request: HttpRequest) -> HttpResponse:
+    unverified_redirect = _ensure_verified_user(request)
+    if unverified_redirect is not None:
+        return unverified_redirect
+
     form = OrderAccessRequestForm(request.POST)
 
     client_ip = get_client_ip(request) or "unknown"
     rate_limit_key = f"account:order_access:{client_ip}"
-    if not get_rate_limiter().is_allowed(
+    if not get_rate_limiter().allow(
         rate_limit_key,
         limit=settings.SECURITY_AUTH_RATE_LIMIT_PER_MINUTE,
     ):
@@ -82,11 +104,18 @@ def request_order_access_view(request: HttpRequest) -> HttpResponse:
         context = _build_dashboard_context(request.user, order_access_form=form)
         return render(request, "web/account/dashboard.html", context)
 
+    request_access = bool(form.cleaned_data["request_order_access"])
     try:
-        get_account_service().request_order_access(
-            request.user.pk,
-            form.cleaned_data["phone"],
-        )
+       if request_access:
+            get_account_service().request_order_access(
+                request.user.pk,
+                form.cleaned_data["phone"],
+            )
+        else:
+            get_account_service().update_phone(
+                request.user.pk,
+                form.cleaned_data["phone"],
+            )
     except (PhoneRequiredForOrderAccessError, InvalidPhoneError) as exc:
         form.add_error("phone", str(exc))
         context = _build_dashboard_context(request.user, order_access_form=form)
@@ -101,8 +130,11 @@ def request_order_access_view(request: HttpRequest) -> HttpResponse:
         messages.error(request, str(exc))
         return redirect("web:account_dashboard")
 
-    messages.success(
-        request,
-        "Заявка на допуск к оформлению заказов отправлена на проверку.",
-    )
+   if request_access:
+        messages.success(
+            request,
+            "Заявка на допуск к оформлению заказов отправлена на проверку.",
+        )
+    else:
+        messages.success(request, "Номер телефона сохранен.")
     return redirect("web:account_dashboard")

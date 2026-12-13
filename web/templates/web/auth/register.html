@@ -31,6 +31,13 @@
         <div class="form-field">
             {{ form.password1.label_tag }}
             {{ form.password1 }}
+            {% if password_help_texts %}
+                <ul class="field-help-list">
+                    {% for help_text in password_help_texts %}
+                        <li>{{ help_text }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
             {{ form.password1.errors }}
         </div>
 
@@ -40,18 +47,18 @@
             {{ form.password2.errors }}
         </div>
 
+        <div class="form-field">
+            {{ form.phone.label_tag }}
+            {{ form.phone }}
+            {{ form.phone.errors }}
+        </div>
+        
         <div class="form-field form-field-checkbox">
             <label>
                 {{ form.request_order_access }}
                 {{ form.request_order_access.label }}
             </label>
             {{ form.request_order_access.errors }}
-        </div>
-
-        <div class="form-field">
-            {{ form.phone.label_tag }}
-            {{ form.phone }}
-            {{ form.phone.errors }}
         </div>
 
         {% if captcha_enabled %}

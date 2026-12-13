@@ -182,6 +182,7 @@ SECURITY_OTP_TTL_SECONDS = config.security.otp_ttl_seconds
 SECURITY_OTP_MAX_ATTEMPTS = config.security.otp_max_attempts
 SECURITY_OTP_RESEND_COOLDOWN_SECONDS = config.security.otp_resend_cooldown_seconds
 SECURITY_PASSWORD_RESET_TTL_SECONDS = config.security.password_reset_ttl_seconds
+SECURITY_UNVERIFIED_USER_TTL_SECONDS = config.security.unverified_user_ttl_seconds
 CAPTCHA_PROVIDER = config.captcha.provider
 CAPTCHA_SECRET_KEY = config.captcha.secret_key.get_secret_value()
 CAPTCHA_CLIENT_KEY = config.captcha.client_key

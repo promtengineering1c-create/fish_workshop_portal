@@ -9,29 +9,41 @@ from django.test import Client
 from django.urls import reverse
 import pytest
 
+from core.exceptions import CaptchaProviderError
+from core.interfaces import ICaptchaProvider, IRateLimiter
 from db.exchange.models import ExchangeOutboxEvent
 from db.tasks.models import BackgroundTask
 from db.users.models import OrderAccessStatus, User
 from web import views_account, views_auth
 
 
-class _StubRateLimiter:
+class _StubRateLimiter(IRateLimiter):
     def __init__(self, *, allowed: bool = True) -> None:
         self.allowed = allowed
-        self.calls: list[tuple[str, int | None]] = []
+        self.calls: list[tuple[str, int | None, int, bool]] = []
 
-    def is_allowed(self, key: str, *, limit: int | None = None) -> bool:
-        self.calls.append((key, limit))
+    def allow(
+        self,
+        key: str,
+        *,
+        limit: int | None = None,
+        window_seconds: int = 60,
+        fail_closed: bool = False,
+    ) -> bool:
+        self.calls.append((key, limit, window_seconds, fail_closed))
         return self.allowed
 
 
-class _StubCaptchaProvider:
-    def __init__(self, *, valid: bool = True) -> None:
+class _StubCaptchaProvider(ICaptchaProvider):
+    def __init__(self, *, valid: bool = True, raise_error: bool = False) -> None:
         self.valid = valid
+        self.raise_error = raise_error
         self.calls: list[tuple[str, str]] = []
 
-    def verify(self, token: str, client_ip: str = "") -> bool:
+    def verify(self, token: str, client_ip: str) -> bool:
         self.calls.append((token, client_ip))
+        if self.raise_error:
+            raise CaptchaProviderError("provider unavailable")
         return self.valid
 
 
@@ -74,7 +86,7 @@ def test_full_registration_verify_logout_and_safe_login_flow(
     assert get_resp.status_code == 200
     assert b'name="robots" content="noindex, nofollow"' in get_resp.content
 
-    # 1. Регистрация -> редирект на ввод OTP и автоматический вход
+    # 1. Регистрация -> pending-сессия без авторизации и редирект на ввод OTP
     reg_resp = client.post(
         register_url,
         {
@@ -89,12 +101,18 @@ def test_full_registration_verify_logout_and_safe_login_flow(
 
     user = User.objects.get(email="webuser@example.com")
     assert user.is_email_verified is False
+    assert "_auth_user_id" not in client.session
+    assert client.session.get(views_auth.PENDING_VERIFY_SESSION_KEY) == user.pk
+    # До подтверждения Email доступ в ЛК закрыт
+    assert client.get(reverse("web:account_dashboard")).status_code == 302
 
-    # 2. Подтверждение OTP -> редирект в ЛК
+    # 2. Подтверждение OTP -> авторизация и редирект в ЛК
     otp_code = _extract_last_otp()
     verify_resp = client.post(reverse("web:verify_email"), {"code": otp_code})
     assert verify_resp.status_code == 302
     assert verify_resp["Location"] == reverse("web:account_dashboard")
+    assert "_auth_user_id" in client.session
+    assert views_auth.PENDING_VERIFY_SESSION_KEY not in client.session
 
     user.refresh_from_db()
     assert user.is_email_verified is True
@@ -119,14 +137,36 @@ def test_full_registration_verify_logout_and_safe_login_flow(
     assert "evil.example" not in login_resp["Location"]
 
 
-@pytest.mark.django_db
-def test_login_unverified_user_redirects_to_verify_email(client: Client) -> None:
-    User.objects.create_user(
+@pytest.mark.django_db  
+def test_login_unverified_user_recovers_pending_state_and_resends_otp(
+    client: Client,
+) -> None:
+    user = User.objects.create_user(
         email="unverified@example.com",
         password="StrongPass123!",
         is_email_verified=False,
     )
 
+    # Без pending-сессии переход на verify-email отправляет на вход
+    lost_resp = client.get(reverse("web:verify_email"))
+    assert lost_resp.status_code == 302
+    assert lost_resp["Location"] == reverse("web:login")
+    assert "_auth_user_id" not in client.session
+    assert client.session.get(views_auth.PENDING_VERIFY_SESSION_KEY) == user.pk
+
+    # Resend OTP работает в pending-сессии и позволяет завершить регистрацию
+    resend_resp = client.post(reverse("web:resend_email_otp"))
+    assert resend_resp.status_code == 302
+    assert resend_resp["Location"] == reverse("web:verify_email")
+
+    otp_code = _extract_last_otp()
+    verify_resp = client.post(reverse("web:verify_email"), {"code": otp_code})
+    assert verify_resp.status_code == 302
+    assert verify_resp["Location"] == reverse("web:account_dashboard")
+    assert "_auth_user_id" in client.session
+    user.refresh_from_db()
+    assert user.is_email_verified is True
+    
     resp = client.post(
         reverse("web:login"),
         {
@@ -229,15 +269,42 @@ def test_account_dashboard_and_order_access_request(client: Client) -> None:
     assert bad_resp.status_code == 200
     assert ExchangeOutboxEvent.objects.count() == 0
 
-    # Валидный РФ-телефон -> PENDING + CLIENT_SYNC в outbox
-    ok_resp = client.post(request_url, {"phone": "8 (999) 123-45-67"})
+    # Валидный телефон без чекбокса -> сохраняется только телефон, статус NONE, outbox пуст
+    phone_only_resp = client.post(request_url, {"phone": "8 (999) 123-45-67"})
+    assert phone_only_resp.status_code == 302
+    assert phone_only_resp["Location"] == dashboard_url
+    user.refresh_from_db()
+    assert user.phone == "79991234567"
+    assert user.order_access_status == OrderAccessStatus.NONE
+    assert ExchangeOutboxEvent.objects.count() == 0
+
+    # Чекбокс без телефона -> ошибка валидации
+    missing_phone_resp = client.post(
+        request_url,
+        {"phone": "", "request_order_access": "on"},
+    )
+    assert missing_phone_resp.status_code == 200
+    assert ExchangeOutboxEvent.objects.count() == 0
+
+    # Валидный РФ-телефон  чекбокс -> PENDING + CLIENT_SYNC в outbox
+    ok_resp = client.post(
+        request_url,
+        {"phone": "8 (999) 123-45-67", "request_order_access": "on"},
+    )
     assert ok_resp.status_code == 302
     assert ok_resp["Location"] == dashboard_url
 
     user.refresh_from_db()
     assert user.phone == "+79991234567"
     assert user.order_access_status == OrderAccessStatus.PENDING
+    assert user.order_status_changed_at is not None
     assert ExchangeOutboxEvent.objects.filter(event_type="CLIENT_SYNC").count() == 1
+
+    # При статусе PENDING изменение телефона запрещено
+    blocked_resp = client.post(request_url, {"phone": "79990001122"})
+    assert blocked_resp.status_code == 302
+    user.refresh_from_db()
+    assert user.phone == "+79991234567"
 
 
 @pytest.mark.django_db
@@ -318,12 +385,14 @@ def test_rate_limit_returns_429_on_auth_and_account_endpoints(
         == 429
     )
 
-    user = User.objects.create_user(
+    pending_user = User.objects.create_user(
         email="rl-user@example.com",
         password="StrongPass123!",
         is_email_verified=False,
     )
-    client.force_login(user)
+    session = client.session
+    session[views_auth.PENDING_VERIFY_SESSION_KEY] = pending_user.pk
+    session.save()
 
     assert (
         client.post(
@@ -333,6 +402,13 @@ def test_rate_limit_returns_429_on_auth_and_account_endpoints(
         ).status_code
         == 429
     )
+
+    verified_user = User.objects.create_user(
+        email="rl-verified@example.com",
+        password="StrongPass123!",
+        is_email_verified=True,
+    )
+    client.force_login(verified_user)
     assert (
         client.post(
             reverse("web:account_request_order_access"),
@@ -380,3 +456,24 @@ def test_captcha_rejection_blocks_registration_and_login(
     )
     assert login_resp.status_code == 200
     assert "_auth_user_id" not in client.session
+
+@pytest.mark.django_db
+def test_captcha_provider_error_fails_closed_without_500(
+    client: Client,
+    _stub_external_guards: tuple[_StubRateLimiter, _StubCaptchaProvider],
+) -> None:
+    _, captcha = _stub_external_guards
+    captcha.raise_error = True
+
+    resp = client.post(
+        reverse("web:register"),
+        {
+            "email": "captchaerr@example.com",
+            "password1": "StrongPass123!",
+            "password2": "StrongPass123!",
+            "smart-token": "any-token",
+            "website": "",
+        },
+    )
+    assert resp.status_code == 200
+    assert User.objects.filter(email="captchaerr@example.com").count() == 0    
