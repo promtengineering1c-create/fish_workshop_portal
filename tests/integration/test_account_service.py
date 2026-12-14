@@ -455,3 +455,26 @@ def test_purge_unverified_users_management_command() -> None:
 
     call_command("purge_unverified_users", "--ttl-seconds", "3600", "--batch-size", "100")
     assert not User.objects.filter(pk=stale.pk).exists()
+
+def test_user_admin_editable_fields_and_list_display() -> None:
+    expected_editable = {
+        "is_email_verified",
+        "is_active",
+        "order_access_status",
+        "order_status_changed_at",
+        "is_verified_b2b",
+        "phone",
+        "max_user_id",
+        "tg_id",
+        "vk_id",
+    }
+    fieldset_fields = {
+        field
+        for _, opts in UserAdmin.fieldsets
+        for field in opts["fields"]
+    }
+    assert expected_editable <= fieldset_fields
+    assert expected_editable.isdisjoint(UserAdmin.readonly_fields)
+    assert {"is_email_verified", "order_access_status"} <= set(
+        UserAdmin.list_display
+    )    

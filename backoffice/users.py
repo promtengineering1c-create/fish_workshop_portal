@@ -33,7 +33,9 @@ class UserAdmin(BaseUserAdmin):
     ordering = ("email",)
     list_display = (
         "email",
+        "is_email_verified",
         "subscription_status",
+        "order_access_status",
         "is_verified_b2b",
         "is_staff",
         "is_active",
@@ -50,10 +52,8 @@ class UserAdmin(BaseUserAdmin):
     )
     search_fields = ("email", "phone", "max_user_id", "tg_id", "vk_id")
     readonly_fields = (
-        "is_email_verified",
         "email_verified_at",
         "subscription_status",
-        "order_access_status",
         "consent_given_at",
         "unsubscribed_at",
         "marketing_profile",
