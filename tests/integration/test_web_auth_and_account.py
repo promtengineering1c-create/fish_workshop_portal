@@ -137,7 +137,7 @@ def test_full_registration_verify_logout_and_safe_login_flow(
     assert "evil.example" not in login_resp["Location"]
 
 
-@pytest.mark.django_db  
+@pytest.mark.django_db
 def test_login_unverified_user_recovers_pending_state_and_resends_otp(
     client: Client,
 ) -> None:
@@ -151,6 +151,17 @@ def test_login_unverified_user_recovers_pending_state_and_resends_otp(
     lost_resp = client.get(reverse("web:verify_email"))
     assert lost_resp.status_code == 302
     assert lost_resp["Location"] == reverse("web:login")
+
+    resp = client.post(
+        reverse("web:login"),
+        {
+            "email": "unverified@example.com",
+            "password": "StrongPass123!",
+            "website": "",
+        },
+    )
+    assert resp.status_code == 302
+    assert resp["Location"] == reverse("web:verify_email")
     assert "_auth_user_id" not in client.session
     assert client.session.get(views_auth.PENDING_VERIFY_SESSION_KEY) == user.pk
 
@@ -166,17 +177,6 @@ def test_login_unverified_user_recovers_pending_state_and_resends_otp(
     assert "_auth_user_id" in client.session
     user.refresh_from_db()
     assert user.is_email_verified is True
-    
-    resp = client.post(
-        reverse("web:login"),
-        {
-            "email": "unverified@example.com",
-            "password": "StrongPass123!",
-            "website": "",
-        },
-    )
-    assert resp.status_code == 302
-    assert resp["Location"] == reverse("web:verify_email")
 
 
 @pytest.mark.django_db
@@ -274,7 +274,7 @@ def test_account_dashboard_and_order_access_request(client: Client) -> None:
     assert phone_only_resp.status_code == 302
     assert phone_only_resp["Location"] == dashboard_url
     user.refresh_from_db()
-    assert user.phone == "79991234567"
+    assert user.phone == "+79991234567"
     assert user.order_access_status == OrderAccessStatus.NONE
     assert ExchangeOutboxEvent.objects.count() == 0
 
