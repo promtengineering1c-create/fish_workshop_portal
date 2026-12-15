@@ -109,7 +109,7 @@ code_delivery:
   remote_url: https://github.com/promtengineering1c-create/fish_workshop_portal.git
 
   # [IF method ∈ {remote_git, local_git}] Ветка, тег или полный SHA коммита.
-  ref: 0.1.10
+  ref: 0.1.13
 
 # =============================================================================
 # 5. ФАЙЛОВЫЕ ХРАНИЛИЩА
@@ -146,7 +146,7 @@ application:
   app_env: production
 
   # [MUST] Включать worker в запуск: 1 — да, 0 — нет.
-  enable_worker: 0  
+  enable_worker: 1  
 
 # =============================================================================
 # 7. ОБРАЗЫ
@@ -160,5 +160,5 @@ images:
 
   # [MUST] Тег образа приложения.
   # Имя образа резолвится из docker-compose.yml по суффиксу :<app_tag>.
-  app_tag: 0.1.7
+  app_tag: 0.1.13
 

@@ -1,0 +1,811 @@
+"""
+Прикладной сервис управления B2C-заявками: ведение нескольких черновиков DRAFT,
+машина состояний (DRAFT -> SENT -> NEEDS_CONFIRMATION -> IN_PROGRESS -> READY -> RECEIVED
++ CANCELLED до RECEIVED), контроль revision под select_for_update() и локальный пересчет сумм.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+from uuid import UUID
+
+from django.db import transaction
+from django.utils import timezone
+
+from core.dto import (
+    OrderActorSource,
+    OrderFactLineData,
+    OrderFactSource,
+    OrderFactUpdateData,
+)
+from core.exceptions import (
+    OrderAccessDeniedError,
+    OrderEmptyError,
+    OrderFactValidationError,
+    OrderInvalidStateError,
+    OrderItemNotFoundError,
+    OrderNotFoundError,
+    OrderProductNotFoundError,
+    OrderRevisionConflictError,
+    OrderValidationError,
+    RowError,
+)
+from db.catalog.repositories import CatalogRepository
+from db.orders.models import Order, OrderItem, OrderStatus
+from db.orders.repositories import OrderRepository
+from db.users.models import OrderAccessStatus
+from db.users.repositories import UserRepository
+
+ZERO_DECIMAL = Decimal("0")
+ZERO_MONEY = Decimal("0.00")
+MONEY_QUANT = Decimal("0.01")
+QTY_QUANT = Decimal("0.001")
+MAX_QTY = Decimal("999999999.999")
+MAX_PRICE = Decimal("9999999999.99")
+MAX_AMOUNT = Decimal("999999999999.99")
+MAX_QTY_DECIMALS = 3
+MAX_PRICE_DECIMALS = 2
+
+FACTS_ALLOWED_STATUSES: frozenset[OrderStatus] = frozenset(
+    {
+        OrderStatus.SENT,
+        OrderStatus.NEEDS_CONFIRMATION,
+    }
+)
+CANCELLABLE_STATUSES: frozenset[OrderStatus] = frozenset(
+    {
+        OrderStatus.SENT,
+        OrderStatus.NEEDS_CONFIRMATION,
+        OrderStatus.IN_PROGRESS,
+        OrderStatus.READY,
+    }
+)
+
+
+def _has_excess_decimals(value: Decimal, max_decimals: int) -> bool:
+    exponent = value.normalize().as_tuple().exponent
+    return isinstance(exponent, int) and -exponent > max_decimals
+
+
+def _normalize_qty(
+    value: Decimal,
+    *,
+    allow_zero: bool,
+    field_label: str,
+) -> Decimal:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise OrderValidationError(f"Поле «{field_label}» должно быть конечным числом.")
+    if allow_zero:
+        if value < ZERO_DECIMAL:
+            raise OrderValidationError(
+                f"Поле «{field_label}» не может быть отрицательным."
+            )
+    elif value <= ZERO_DECIMAL:
+        raise OrderValidationError(
+            f"Поле «{field_label}» должно быть больше нуля."
+        )
+    if value > MAX_QTY:
+        raise OrderValidationError(
+            f"Поле «{field_label}» превышает допустимый предел."
+        )
+    if _has_excess_decimals(value, MAX_QTY_DECIMALS):
+        raise OrderValidationError(
+            f"Поле «{field_label}» допускает не более {MAX_QTY_DECIMALS} знаков после запятой."
+        )
+    return value.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+
+
+def _normalize_price(
+    value: Decimal,
+    *,
+    allow_zero: bool,
+) -> Decimal:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise OrderValidationError("Цена должна быть конечным числом.")
+    if allow_zero:
+        if value < ZERO_DECIMAL:
+            raise OrderValidationError("Цена не может быть отрицательной.")
+    elif value <= ZERO_DECIMAL:
+        raise OrderValidationError("Цена при ненулевом количестве должна быть больше нуля.")
+    if value > MAX_PRICE:
+        raise OrderValidationError("Цена превышает допустимый предел.")
+    if _has_excess_decimals(value, MAX_PRICE_DECIMALS):
+        raise OrderValidationError(
+            f"Цена допускает не более {MAX_PRICE_DECIMALS} знаков после запятой."
+        )
+    return value.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+
+
+def _calc_line_total(qty: Decimal, price: Decimal) -> Decimal:
+    total = (qty * price).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    if total > MAX_AMOUNT:
+        raise OrderValidationError("Сумма строки превышает допустимый предел.")
+    return total
+
+
+def _calc_order_total(items: Sequence[OrderItem]) -> Decimal:
+    total = sum((item.line_total for item in items), ZERO_MONEY).quantize(
+        MONEY_QUANT,
+        rounding=ROUND_HALF_UP,
+    )
+    if total > MAX_AMOUNT:
+        raise OrderValidationError("Итоговая сумма заявки превышает допустимый предел.")
+    return total
+
+
+class OrderService:
+    """Сценарии формирования, модерации и жизненного цикла B2C-заявок."""
+
+    def __init__(
+        self,
+        *,
+        order_repository: OrderRepository,
+        catalog_repository: CatalogRepository,
+        user_repository: UserRepository,
+    ) -> None:
+        self._order_repository = order_repository
+        self._catalog_repository = catalog_repository
+        self._user_repository = user_repository
+
+    def _require_order_access(self, user_id: int) -> None:
+        user = self._user_repository.get_by_id(user_id)
+        if (
+            user is None
+            or not user.is_active
+            or user.order_access_status != OrderAccessStatus.APPROVED
+        ):
+            raise OrderAccessDeniedError(
+                "Оформление и редактирование заявок доступно только после подтверждения допуска."
+            )
+
+    @staticmethod
+    def _assert_revision(order: Order, expected_revision: int) -> None:
+        if order.revision != expected_revision:
+            raise OrderRevisionConflictError(
+                expected_revision=expected_revision,
+                actual_revision=order.revision,
+            )
+
+    def _lock_user_order(self, order_id: int, user_id: int) -> Order:
+        order = self._order_repository.get_by_id_for_user_for_update(
+            order_id, user_id
+        )
+        if order is None:
+            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
+        return order
+
+    def _lock_order(self, order_id: int) -> Order:
+        order = self._order_repository.get_by_id_for_update(order_id)
+        if order is None:
+            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
+        return order
+
+    def _recalculate_draft_total_and_bump_revision(self, order: Order) -> None:
+        items = self._order_repository.list_items(order.pk)
+        order.total_amount = _calc_order_total(items)
+        order.revision += 1
+        self._order_repository.save_order(
+            order,
+            update_fields=["total_amount", "revision"],
+        )
+
+    # ------------------------------------------------------------------
+    # Чтение (просмотр истории доступен при любом order_access_status)
+    # ------------------------------------------------------------------
+
+    def list_user_orders(
+        self,
+        user_id: int,
+        *,
+        status: OrderStatus | None = None,
+        prefetch_items: bool = False,
+    ) -> list[Order]:
+        return self._order_repository.list_for_user(
+            user_id,
+            status=status,
+            prefetch_items=prefetch_items,
+        )
+
+    def get_user_order(
+        self,
+        user_id: int,
+        order_id: int,
+        *,
+        prefetch_items: bool = True,
+    ) -> Order:
+        order = self._order_repository.get_by_id_for_user(
+            order_id,
+            user_id,
+            prefetch_items=prefetch_items,
+        )
+        if order is None:
+            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
+        return order
+
+    def get_order(
+        self,
+        order_id: int,
+        *,
+        select_user: bool = True,
+        prefetch_items: bool = True,
+    ) -> Order:
+        order = self._order_repository.get_by_id(
+            order_id,
+            select_user=select_user,
+            prefetch_items=prefetch_items,
+        )
+        if order is None:
+            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
+        return order
+
+    # ------------------------------------------------------------------
+    # Работа с черновиками DRAFT (клиент)
+    # ------------------------------------------------------------------
+
+    def create_draft(self, user_id: int) -> Order:
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            return self._order_repository.create_order(
+                user_id,
+                status=OrderStatus.DRAFT,
+            )
+
+    def add_item_from_catalog(
+        self,
+        user_id: int,
+        *,
+        category: str,
+        sku: str,
+        qty_requested: Decimal = Decimal("1"),
+        order_id: int | None = None,
+        expected_revision: int | None = None,
+    ) -> tuple[Order, OrderItem]:
+        qty = _normalize_qty(
+            qty_requested,
+            allow_zero=False,
+            field_label="Количество",
+        )
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            product = self._catalog_repository.get_by_category_and_sku(
+                category, sku
+            )
+            if product is None:
+                raise OrderProductNotFoundError(
+                    f"Позиция «{sku}» не найдена в актуальном прайс-листе."
+                )
+
+            price = product.price.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            line_total = _calc_line_total(qty, price)
+
+            if order_id is None:
+                order = self._order_repository.create_order(
+                    user_id,
+                    status=OrderStatus.DRAFT,
+                )
+                item = self._order_repository.create_item(
+                    order,
+                    category=product.category,
+                    sku=product.sku,
+                    name=product.name,
+                    unit=product.unit,
+                    qty_requested=qty,
+                    price=price,
+                    line_total=line_total,
+                    sort_order=0,
+                )
+                order.total_amount = line_total
+                self._order_repository.save_order(
+                    order,
+                    update_fields=["total_amount"],
+                )
+                return order, item
+
+            order = self._lock_user_order(order_id, user_id)
+            if expected_revision is not None:
+                self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Добавлять позиции можно только в черновик заявки."
+                )
+
+            next_sort = self._order_repository.get_next_sort_order(order.pk)
+            item = self._order_repository.create_item(
+                order,
+                category=product.category,
+                sku=product.sku,
+                name=product.name,
+                unit=product.unit,
+                qty_requested=qty,
+                price=price,
+                line_total=line_total,
+                sort_order=next_sort,
+            )
+            self._recalculate_draft_total_and_bump_revision(order)
+            return order, item
+
+    def copy_order_to_draft(
+        self,
+        user_id: int,
+        source_order_id: int,
+    ) -> Order:
+        """
+        Создает новый DRAFT на основе существующей заявки пользователя.
+        Переносит category/sku/name/unit/qty_requested без старых qty_fact;
+        цены подтягивает из актуального прайса (с fallback на снимок исходной заявки).
+        """
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            source_order = self._order_repository.get_by_id_for_user(
+                source_order_id, user_id
+            )
+            if source_order is None:
+                raise OrderNotFoundError(f"Заявка #{source_order_id} не найдена.")
+
+            source_items = self._order_repository.list_items(source_order.pk)
+            catalog_map = self._catalog_repository.get_map_by_keys(
+                [(item.category, item.sku) for item in source_items]
+            )
+
+            new_order = self._order_repository.create_order(
+                user_id,
+                status=OrderStatus.DRAFT,
+            )
+            new_items: list[OrderItem] = []
+            for idx, src in enumerate(source_items):
+                product = catalog_map.get((src.category, src.sku))
+                name = product.name if product is not None else src.name
+                unit = product.unit if product is not None else src.unit
+                raw_price = product.price if product is not None else src.price
+                price = raw_price.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                qty = src.qty_requested.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+                line_total = _calc_line_total(qty, price)
+                new_items.append(
+                    OrderItem(
+                        order=new_order,
+                        sort_order=idx,
+                        category=src.category,
+                        sku=src.sku,
+                        name=name,
+                        unit=unit,
+                        qty_requested=qty,
+                        qty_fact=None,
+                        price=price,
+                        line_total=line_total,
+                    )
+                )
+
+            self._order_repository.bulk_create_items(new_items)
+            new_order.total_amount = _calc_order_total(new_items)
+            self._order_repository.save_order(
+                new_order,
+                update_fields=["total_amount"],
+            )
+            return new_order
+
+    def update_item_qty(
+        self,
+        user_id: int,
+        order_id: int,
+        line_id: UUID,
+        *,
+        qty_requested: Decimal,
+        expected_revision: int,
+    ) -> Order:
+        qty = _normalize_qty(
+            qty_requested,
+            allow_zero=False,
+            field_label="Количество",
+        )
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Редактировать количество можно только в черновике заявки."
+                )
+
+            item = self._order_repository.get_item_by_line_id(order.pk, line_id)
+            if item is None:
+                raise OrderItemNotFoundError("Строка заявки не найдена.")
+
+            line_total = _calc_line_total(qty, item.price)
+            self._order_repository.update_item_qty_and_total(
+                item,
+                qty_requested=qty,
+                line_total=line_total,
+            )
+            self._recalculate_draft_total_and_bump_revision(order)
+            return order
+
+    def duplicate_item(
+        self,
+        user_id: int,
+        order_id: int,
+        line_id: UUID,
+        *,
+        expected_revision: int,
+    ) -> tuple[Order, OrderItem]:
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Дублировать строки можно только в черновике заявки."
+                )
+
+            source_item = self._order_repository.get_item_by_line_id(
+                order.pk, line_id
+            )
+            if source_item is None:
+                raise OrderItemNotFoundError("Строка заявки не найдена.")
+
+            now = timezone.now()
+            self._order_repository.shift_sort_orders_after(
+                order.pk,
+                source_item.sort_order,
+                now=now,
+            )
+            duplicated = self._order_repository.create_item(
+                order,
+                category=source_item.category,
+                sku=source_item.sku,
+                name=source_item.name,
+                unit=source_item.unit,
+                qty_requested=source_item.qty_requested,
+                price=source_item.price,
+                line_total=source_item.line_total,
+                sort_order=source_item.sort_order + 1,
+            )
+            self._recalculate_draft_total_and_bump_revision(order)
+            return order, duplicated
+
+    def remove_item(
+        self,
+        user_id: int,
+        order_id: int,
+        line_id: UUID,
+        *,
+        expected_revision: int,
+    ) -> Order:
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Удалять строки можно только из черновика заявки."
+                )
+
+            item = self._order_repository.get_item_by_line_id(order.pk, line_id)
+            if item is None:
+                raise OrderItemNotFoundError("Строка заявки не найдена.")
+
+            self._order_repository.delete_item(item)
+            self._recalculate_draft_total_and_bump_revision(order)
+            return order
+
+    def delete_draft(
+        self,
+        user_id: int,
+        order_id: int,
+        *,
+        expected_revision: int,
+    ) -> None:
+        """Физически удаляет черновик (hard delete каскадом; без CANCELLED/outbox/email)."""
+        with transaction.atomic():
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Удалить можно только черновик; оформленную заявку необходимо отменить."
+                )
+            self._order_repository.delete_order(order)
+
+    # ------------------------------------------------------------------
+    # Переходы жизненного цикла
+    # ------------------------------------------------------------------
+
+    def submit_order(
+        self,
+        user_id: int,
+        order_id: int,
+        *,
+        expected_revision: int,
+    ) -> Order:
+        """DRAFT -> SENT (строго клиент; замораживает строки без пересчета цен из каталога)."""
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Оформить можно только заявку в статусе «Черновик»."
+                )
+
+            items = self._order_repository.list_items(order.pk)
+            if not items:
+                raise OrderEmptyError(
+                    "Невозможно оформить пустую заявку: добавьте хотя бы одну позицию."
+                )
+
+            now = timezone.now()
+            order.total_amount = _calc_order_total(items)
+            order.status = OrderStatus.SENT
+            order.submitted_at = now
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["total_amount", "status", "submitted_at", "revision"],
+            )
+            return order
+
+    def apply_facts(
+        self,
+        data: OrderFactUpdateData,
+        *,
+        source: OrderFactSource,
+        expected_order_id: int | None = None,
+    ) -> Order:
+        """
+        SENT | NEEDS_CONFIRMATION -> NEEDS_CONFIRMATION (admin / 1c).
+        Единый метод для формы /admin/ (8.1), обратной загрузки .xlsx (8.3) и ORDER_SYNC (8.4).
+        Все нарушения по строкам собираются за один проход в OrderFactValidationError.
+        """
+        if expected_order_id is not None and data.order_id != expected_order_id:
+            raise OrderFactValidationError(
+                [
+                    (
+                        None,
+                        f"Файл относится к заявке #{data.order_id}, "
+                        f"ожидалась заявка #{expected_order_id}.",
+                    )
+                ]
+            )
+
+        with transaction.atomic():
+            order = self._lock_order(data.order_id)
+            self._assert_revision(order, data.base_revision)
+            if order.status not in FACTS_ALLOWED_STATUSES:
+                raise OrderInvalidStateError(
+                    "Применить факт и цены можно только для заявки в статусе "
+                    "«Отправлена» или «Требует подтверждения»."
+                )
+
+            existing_items = self._order_repository.list_items(order.pk)
+            items_by_line_id: dict[UUID, OrderItem] = {
+                item.line_id: item for item in existing_items
+            }
+
+            errors: list[RowError] = []
+            if data.delivery_expected_at is not None and timezone.is_naive(
+                data.delivery_expected_at
+            ):
+                errors.append(
+                    (None, "Ожидаемая дата доставки должна содержать часовой пояс.")
+                )
+
+            seen_line_ids: set[UUID] = set()
+            validated_updates: list[tuple[OrderItem, Decimal, Decimal, Decimal]] = []
+
+            for line in data.items:
+                if line.line_id in seen_line_ids:
+                    errors.append(
+                        (
+                            line.source_row,
+                            f"Дублирующийся идентификатор строки line_id={line.line_id}.",
+                        )
+                    )
+                    continue
+                seen_line_ids.add(line.line_id)
+
+                item = items_by_line_id.get(line.line_id)
+                if item is None:
+                    errors.append(
+                        (
+                            line.source_row,
+                            f"Неизвестный идентификатор строки line_id={line.line_id}.",
+                        )
+                    )
+                    continue
+
+                line_errors = self._validate_fact_line(line)
+                if line_errors:
+                    errors.extend(line_errors)
+                    continue
+
+                qty_fact = line.qty_fact.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+                price = line.price.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                try:
+                    line_total = _calc_line_total(qty_fact, price)
+                except OrderValidationError as exc:
+                    errors.append((line.source_row, str(exc)))
+                    continue
+                validated_updates.append((item, qty_fact, price, line_total))
+
+            missing_line_ids = [
+                item.line_id
+                for item in existing_items
+                if item.line_id not in seen_line_ids
+            ]
+            for missing_id in missing_line_ids:
+                errors.append(
+                    (
+                        None,
+                        f"Отсутствует строка заявки line_id={missing_id} "
+                        "(для отсутствующей позиции укажите qty_fact=0).",
+                    )
+                )
+
+            if errors:
+                raise OrderFactValidationError(errors)
+
+            updated_items: list[OrderItem] = []
+            for item, qty_fact, price, line_total in validated_updates:
+                item.qty_fact = qty_fact
+                item.price = price
+                item.line_total = line_total
+                updated_items.append(item)
+
+            try:
+                order_total = _calc_order_total(updated_items)
+            except OrderValidationError as exc:
+                raise OrderFactValidationError([(None, str(exc))]) from exc
+
+            now = timezone.now()
+            self._order_repository.bulk_update_items_facts(updated_items, now=now)
+            order.delivery_expected_at = data.delivery_expected_at
+            order.total_amount = order_total
+            order.status = OrderStatus.NEEDS_CONFIRMATION
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=[
+                    "delivery_expected_at",
+                    "total_amount",
+                    "status",
+                    "revision",
+                ],
+            )
+            return order
+
+    @staticmethod
+    def _validate_fact_line(line: OrderFactLineData) -> list[RowError]:
+        row_errors: list[RowError] = []
+        qty_valid = True
+        try:
+            qty_fact = _normalize_qty(
+                line.qty_fact,
+                allow_zero=True,
+                field_label="Факт",
+            )
+        except OrderValidationError as exc:
+            qty_valid = False
+            qty_fact = ZERO_DECIMAL
+            row_errors.append((line.source_row, str(exc)))
+
+        allow_zero_price = qty_valid and qty_fact == ZERO_DECIMAL
+        try:
+            _normalize_price(line.price, allow_zero=allow_zero_price)
+        except OrderValidationError as exc:
+            row_errors.append((line.source_row, str(exc)))
+
+        return row_errors
+
+    def confirm_order(
+        self,
+        user_id: int,
+        order_id: int,
+        *,
+        expected_revision: int,
+    ) -> Order:
+        """NEEDS_CONFIRMATION -> IN_PROGRESS (исключительно клиент)."""
+        with transaction.atomic():
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.NEEDS_CONFIRMATION:
+                raise OrderInvalidStateError(
+                    "Подтвердить условия можно только для заявки в статусе «Требует подтверждения»."
+                )
+
+            order.status = OrderStatus.IN_PROGRESS
+            order.confirmed_at = timezone.now()
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["status", "confirmed_at", "revision"],
+            )
+            return order
+
+    def mark_ready(
+        self,
+        order_id: int,
+        *,
+        base_revision: int,
+        source: OrderFactSource,
+    ) -> Order:
+        """IN_PROGRESS -> READY (admin / 1c)."""
+        with transaction.atomic():
+            order = self._lock_order(order_id)
+            self._assert_revision(order, base_revision)
+            if order.status != OrderStatus.IN_PROGRESS:
+                raise OrderInvalidStateError(
+                    "Перевести в статус «Готова к выдаче» можно только заявку «В работе»."
+                )
+
+            order.status = OrderStatus.READY
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["status", "revision"],
+            )
+            return order
+
+    def mark_received(
+        self,
+        order_id: int,
+        *,
+        base_revision: int,
+        source: OrderFactSource,
+    ) -> Order:
+        """READY -> RECEIVED (admin / 1c)."""
+        with transaction.atomic():
+            order = self._lock_order(order_id)
+            self._assert_revision(order, base_revision)
+            if order.status != OrderStatus.READY:
+                raise OrderInvalidStateError(
+                    "Перевести в статус «Получена» можно только заявку «Готова к выдаче»."
+                )
+
+            order.status = OrderStatus.RECEIVED
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["status", "revision"],
+            )
+            return order
+
+    def cancel_order(
+        self,
+        order_id: int,
+        *,
+        base_revision: int,
+        source: OrderActorSource,
+        user_id: int | None = None,
+    ) -> Order:
+        """
+        -> CANCELLED из любой активной стадии до получения (SENT, NEEDS_CONFIRMATION,
+        IN_PROGRESS, READY) для клиента, admin и 1С. Из DRAFT и RECEIVED запрещено.
+        """
+        if source == "client" and user_id is None:
+            raise ValueError("user_id обязателен при отмене заявки клиентом.")
+
+        with transaction.atomic():
+            if source == "client":
+                assert user_id is not None
+                order = self._lock_user_order(order_id, user_id)
+            else:
+                order = self._lock_order(order_id)
+
+            self._assert_revision(order, base_revision)
+            if order.status == OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Черновик не отменяется — используйте удаление черновика."
+                )
+            if order.status not in CANCELLABLE_STATUSES:
+                raise OrderInvalidStateError(
+                    f"Заявку в статусе «{order.get_status_display()}» невозможно отменить."
+                )
+
+            order.status = OrderStatus.CANCELLED
+            order.cancelled_at = timezone.now()
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["status", "cancelled_at", "revision"],
+            )
+            return order

@@ -17,7 +17,11 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from config.container import get_account_service, get_rate_limiter
+from config.container import (
+    get_account_service,
+    get_order_service,
+    get_rate_limiter,
+)
 from core.exceptions import (
     AccountError,
     EmailNotVerifiedError,
@@ -26,13 +30,14 @@ from core.exceptions import (
     OrderAccessAlreadyRequestedError,
     PhoneRequiredForOrderAccessError,
 )
+from db.orders.models import OrderStatus
 from db.users.models import OrderAccessStatus, User
 from web.forms import OrderAccessRequestForm
 from web.http import get_client_ip
 from web.views_auth import PENDING_VERIFY_SESSION_KEY
 
 
-def _ensure_verified_user(request: HttpRequest) -> HttpResponse | None:
+def ensure_verified_user(request: HttpRequest) -> HttpResponse | None:
     if request.user.is_email_verified:
         return None
     pending_user_id = request.user.pk
@@ -61,10 +66,23 @@ def _build_dashboard_context(
     if order_access_form is None and can_request:
         order_access_form = OrderAccessRequestForm(initial={"phone": user.phone})
 
+    orders = get_order_service().list_user_orders(user.pk, prefetch_items=False)
+    drafts_count = sum(1 for order in orders if order.status == OrderStatus.DRAFT)
+    needs_confirmation_count = sum(
+        1 for order in orders if order.status == OrderStatus.NEEDS_CONFIRMATION
+    )
+    
     return {
         "account_user": user,
         "can_request_order_access": can_request,
         "order_access_form": order_access_form,
+        "can_create_order": (
+            user.is_email_verified
+            and user.order_access_status == OrderAccessStatus.APPROVED
+        ),
+        "orders_total_count": len(orders),
+        "orders_drafts_count": drafts_count,
+        "orders_needs_confirmation_count": needs_confirmation_count,
         "OrderAccessStatus": OrderAccessStatus,
     }
 
@@ -73,7 +91,7 @@ def _build_dashboard_context(
 @login_required
 @require_GET
 def account_dashboard_view(request: HttpRequest) -> HttpResponse:
-    unverified_redirect = _ensure_verified_user(request)
+    unverified_redirect = ensure_verified_user(request)
     if unverified_redirect is not None:
         return unverified_redirect
     context = _build_dashboard_context(request.user)
@@ -84,7 +102,7 @@ def account_dashboard_view(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def request_order_access_view(request: HttpRequest) -> HttpResponse:
-    unverified_redirect = _ensure_verified_user(request)
+    unverified_redirect = ensure_verified_user(request)
     if unverified_redirect is not None:
         return unverified_redirect
 

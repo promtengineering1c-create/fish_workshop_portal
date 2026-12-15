@@ -24,18 +24,21 @@
                     <th scope="col" class="col-name">Наименование</th>
                     <th scope="col" class="col-unit">Ед.</th>
                     <th scope="col" class="col-price">Цена, ₽</th>
+                    {% if can_create_order %}
+                        <th scope="col" class="col-order">В заявку</th>
+                    {% endif %}
                 </tr>
             </thead>
             <tbody>
                 {% for group in showcase.groups %}
-                    {# colspan="3", т.к. .col-sku скрыт через display: none; при показе SKU увеличить до 4 #}
+                    {# colspan учитывает скрытый .col-sku (display: none) и условную колонку .col-order #}
                     {% if group.category %}
                         <tr class="group-header">
-                            <th scope="colgroup" colspan="3">{{ group.category }}</th>
+                            <th scope="colgroup" colspan="{% if can_create_order %}4{% else %}3{% endif %}">{{ group.category }}</th>
                         </tr>
                     {% elif forloop.last and showcase.groups|length > 1 %}
                         <tr class="group-header">
-                            <th scope="colgroup" colspan="3">Прочее</th>
+                            <th scope="colgroup" colspan="{% if can_create_order %}4{% else %}3{% endif %}">Прочее</th>
                         </tr>
                     {% endif %}
 
@@ -55,6 +58,31 @@
                                 <link itemprop="url" href="https://uralsfish.ru/#price">
                                 {{ item.price|floatformat:2 }}
                             </td>
+                            {% if can_create_order %}
+                                <td class="col-order">
+                                    <form method="post" action="{% url 'web:order_add_item' %}" class="order-add-form">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="category" value="{{ item.category }}">
+                                        <input type="hidden" name="sku" value="{{ item.sku }}">
+                                        {% if active_draft_id %}
+                                            <input type="hidden" name="order_id" value="{{ active_draft_id }}">
+                                        {% endif %}
+                                        <input type="hidden" name="next" value="{{ request.get_full_path }}#price">
+                                        <input
+                                            type="number"
+                                            name="qty_requested"
+                                            value="1"
+                                            min="0.001"
+                                            step="0.001"
+                                            inputmode="decimal"
+                                            class="order-qty-input"
+                                            aria-label="Количество для {{ item.name }}"
+                                            required
+                                        >
+                                        <button type="submit" class="btn btn-secondary">В заявку</button>
+                                    </form>
+                                </td>
+                            {% endif %}
                         </tr>
                     {% endfor %}
                 {% endfor %}

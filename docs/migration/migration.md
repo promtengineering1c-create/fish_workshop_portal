@@ -842,7 +842,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 CODE_DELIVERY_METHOD="remote_git"
 REMOTE_URL="https://github.com/promtengineering1c-create/fish_workshop_portal.git"
-CODE_REF="0.1.12"
+CODE_REF="0.1.13"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1442,7 +1442,7 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
 IMAGES_METHOD="build"
-APP_IMAGE_TAG="0.1.12"
+APP_IMAGE_TAG="0.1.13"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1776,9 +1776,9 @@ set -euo pipefail
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 MIGRATION_MODE="update"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.12"
+APP_IMAGE_TAG="0.1.13"
 IMAGES_METHOD="build"
-ENABLE_WORKER="0"
+ENABLE_WORKER="1"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -1923,8 +1923,8 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.12"
-ENABLE_WORKER="0"
+APP_IMAGE_TAG="0.1.13"
+ENABLE_WORKER="1"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2026,7 +2026,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.12"
+APP_IMAGE_TAG="0.1.13"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2205,8 +2205,8 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.12"
-ENABLE_WORKER="0"
+APP_IMAGE_TAG="0.1.13"
+ENABLE_WORKER="1"
 MIGRATION_MODE="update"
 
 check_vars() {
@@ -2292,7 +2292,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.12"
+APP_IMAGE_TAG="0.1.13"
 MIGRATION_MODE="update"
 
 check_vars() {
@@ -2359,6 +2359,11 @@ env -i HOME="$HOME" PATH="$CRON_PATH" \
     APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
     "${TARGET_DIR}/scripts/cc.sh" reload-nginx
 
+echo "=== Проверка очистки неподтвержденных пользователей (purge_unverified_users) ==="
+env -i HOME="$HOME" PATH="$CRON_PATH" \
+    APP_ENV="$APP_ENV" APP_IMAGE_TAG="$APP_IMAGE_TAG" \
+    "${TARGET_DIR}/scripts/cc.sh" --profile worker exec -T worker python manage.py purge_unverified_users
+
 # 4. Идемпотентная установка/обновление управляемого блока в пользовательском crontab
 EXISTING_CRON="$(crontab -l 2>/dev/null || true)"
 UPDATED_CRON="$(
@@ -2390,6 +2395,7 @@ block = [
     begin,
     f'15 3 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} {target_dir}/scripts/backup_db.sh 2>&1 | logger -t fish-backup',
     f'20 4,16 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} /bin/bash -c \'cd "$1" && ./scripts/cc.sh --profile tls run --rm certbot renew --quiet && ./scripts/cc.sh reload-nginx\' _ {target_dir} 2>&1 | logger -t fish-tls-renew',
+    f'35 * * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} /bin/bash -c \'cd "$1" && ./scripts/cc.sh --profile worker exec -T worker python manage.py purge_unverified_users\' _ {target_dir} 2>&1 | logger -t fish-purge-unverified',
     end,
 ]
 
@@ -2406,8 +2412,8 @@ crontab -l
 
 STEP=7.4
 DATE_UTC="$(date -u +%FT%T)"
-NOTE="Регламентные задачи (бэкап БД, TLS renew) проверены и настроены в cron"
-OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok"
+NOTE="Регламентные задачи (бэкап БД, TLS renew, очистка неподтвержденных пользователей) проверены и настроены в cron"
+OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok; purge_job=ok"
 printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
@@ -2430,7 +2436,7 @@ set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
 APP_ENV="production"
-APP_IMAGE_TAG="0.1.12"
+APP_IMAGE_TAG="0.1.13"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do

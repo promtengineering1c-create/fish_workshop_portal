@@ -5,9 +5,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal, TypeAlias
+from uuid import UUID
+
+
+OrderActorSource: TypeAlias = Literal["client", "admin", "1c"]
+OrderFactSource: TypeAlias = Literal["admin", "1c"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,4 +98,28 @@ class TaskContext:
     task_type: str
     schema_version: int
     payload: dict[str, Any]
-    attempts: int    
+    attempts: int  
+
+@dataclass(frozen=True, slots=True)
+class OrderFactLineData:
+    """
+    Фактическое количество и цена по одной строке заявки (идентификация строго по line_id).
+    Единый контракт для формы /admin/ (8.1), парсера .xlsx (8.3) и ORDER_SYNC (8.4).
+    """
+
+    line_id: UUID
+    qty_fact: Decimal
+    price: Decimal
+    source_row: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OrderFactUpdateData:
+    """
+    Транспортно-независимый пакет обновления факта, цен и времени доставки по заявке.
+    """
+
+    order_id: int
+    base_revision: int
+    delivery_expected_at: datetime | None
+    items: tuple[OrderFactLineData, ...]      

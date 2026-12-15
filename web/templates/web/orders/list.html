@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}Мои заявки — Уральская рыба{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block canonical %}{% endblock %}
+
+{% block content %}
+<section class="orders-section">
+    <div class="orders-header">
+        <h1>Мои заявки</h1>
+        <div class="action-buttons">
+            {% if can_create_order %}
+                <form method="post" action="{% url 'web:order_create_draft' %}" class="inline-form">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary">Создать черновик</button>
+                </form>
+                <a href="{% url 'web:index' %}#price" class="btn btn-secondary">Перейти к прайс-листу</a>
+            {% else %}
+                <a href="{% url 'web:account_dashboard' %}" class="btn btn-secondary">Статус допуска в ЛК</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <h2>Черновики</h2>
+    {% if drafts %}
+        <table class="orders-table">
+            <thead>
+                <tr>
+                    <th>№</th>
+                    <th>Позиций</th>
+                    <th>Ориентировочная сумма</th>
+                    <th>Обновлён</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for draft in drafts %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'web:order_detail' draft.pk %}">#{{ draft.pk }}</a>
+                            {% if active_draft_id == draft.pk %}
+                                <span class="badge">активный</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ draft.items.all|length }}</td>
+                        <td>{{ draft.total_amount|floatformat:2 }} ₽</td>
+                        <td>{{ draft.updated_at|date:"d.m.Y H:i" }}</td>
+                        <td>
+                            <a href="{% url 'web:order_detail' draft.pk %}" class="btn btn-secondary">Открыть</a>
+                            {% if can_create_order and active_draft_id != draft.pk %}
+                                <form method="post" action="{% url 'web:order_select_draft' %}" class="inline-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="draft_id" value="{{ draft.pk }}">
+                                    <input type="hidden" name="next" value="{% url 'web:index' %}#price">
+                                    <button type="submit" class="btn btn-link">Наполнять с витрины</button>
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>Активных черновиков нет.</p>
+    {% endif %}
+
+    <h2>Оформленные и завершённые заявки</h2>
+    {% if submitted_orders %}
+        <table class="orders-table">
+            <thead>
+                <tr>
+                    <th>№</th>
+                    <th>Статус</th>
+                    <th>Позиций</th>
+                    <th>Сумма</th>
+                    <th>Ожидаемая доставка</th>
+                    <th>Оформлена</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in submitted_orders %}
+                    <tr>
+                        <td><a href="{% url 'web:order_detail' order.pk %}">#{{ order.pk }}</a></td>
+                        <td>{{ order.get_status_display }}</td>
+                        <td>{{ order.items.all|length }}</td>
+                        <td>{{ order.total_amount|floatformat:2 }} ₽</td>
+                        <td>
+                            {% if order.delivery_expected_at %}
+                                {{ order.delivery_expected_at|date:"d.m.Y H:i" }}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if order.submitted_at %}
+                                {{ order.submitted_at|date:"d.m.Y H:i" }}
+                            {% else %}
+                                {{ order.created_at|date:"d.m.Y H:i" }}
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'web:order_detail' order.pk %}" class="btn btn-secondary">Открыть</a>
+                            {% if can_create_order %}
+                                <form method="post" action="{% url 'web:order_copy' order.pk %}" class="inline-form">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-link">Повторить в черновик</button>
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p>Оформленных заявок пока нет.</p>
+    {% endif %}
+</section>
+{% endblock %}

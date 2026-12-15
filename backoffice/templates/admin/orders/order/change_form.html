@@ -1,0 +1,52 @@
+{% extends "admin/change_form.html" %}
+
+{% block object-tools %}
+{{ block.super }}
+{% if original %}
+<div class="module" style="padding: 12px 16px; margin-bottom: 16px;">
+    <h2 style="margin: -12px -16px 12px -16px;">Управление заявкой #{{ original.pk }} (ревизия {{ original.revision }})</h2>
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        {% if can_set_facts %}
+            <a href="{% url 'admin:orders_order_set_facts' original.pk %}" class="button default">
+                Ввести факт и цены
+            </a>
+        {% endif %}
+
+        {% if can_mark_ready %}
+            <form method="post" action="{% url 'admin:orders_order_mark_ready' original.pk %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="base_revision" value="{{ original.revision }}">
+                <button type="submit" class="button default">Готова к выдаче</button>
+            </form>
+        {% endif %}
+
+        {% if can_mark_received %}
+            <form method="post" action="{% url 'admin:orders_order_mark_received' original.pk %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="base_revision" value="{{ original.revision }}">
+                <button type="submit" class="button default">Отметить как полученную</button>
+            </form>
+        {% endif %}
+
+        {% if can_cancel %}
+            <form method="post" action="{% url 'admin:orders_order_cancel' original.pk %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="base_revision" value="{{ original.revision }}">
+                <button type="submit" class="button" style="background: var(--delete-button-bg, #ba2121); color: #fff;">
+                    Отменить заявку
+                </button>
+            </form>
+        {% endif %}
+
+        {# TBD(stage 8.2): кнопка скачивания order_{id}_r{revision}.xlsx #}
+        {# TBD(stage 8.3): ссылка на загрузку факта и цен из .xlsx #}
+
+        {% if not has_workflow_permission %}
+            <span class="help">Недостаточно прав (orders.manage_order_workflow) для изменения статуса заявки.</span>
+        {% elif not can_set_facts and not can_mark_ready and not can_mark_received and not can_cancel %}
+            <span class="help">Доступных переходов для статуса «{{ original.get_status_display }}» нет.</span>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from django import forms
@@ -263,6 +264,78 @@ class OrderAccessRequestForm(forms.Form):
         else:
             cleaned["phone"] = ""
         return cleaned
+
+
+class OrderAddItemForm(forms.Form):
+    """Добавление позиции из витрины в выбранный или новый черновик (Этап 8.1)."""
+
+    category = forms.CharField(
+        required=False,
+        max_length=128,
+        widget=forms.HiddenInput(),
+    )
+    sku = forms.CharField(
+        max_length=64,
+        widget=forms.HiddenInput(),
+    )
+    qty_requested = forms.DecimalField(
+        label="Кол-во",
+        initial=Decimal("1"),
+        min_value=Decimal("0.001"),
+        max_digits=12,
+        decimal_places=3,
+        widget=forms.NumberInput(
+            attrs={
+                "step": "0.001",
+                "min": "0.001",
+                "inputmode": "decimal",
+                "class": "order-qty-input",
+            }
+        ),
+    )
+    order_id = forms.IntegerField(
+        required=False,
+        min_value=1,
+        widget=forms.HiddenInput(),
+    )
+    next = forms.CharField(
+        required=False,
+        max_length=512,
+        widget=forms.HiddenInput(),
+    )
+
+
+class OrderSelectDraftForm(forms.Form):
+    """Переключение активного черновика на витрине (пустое значение = создать новый)."""
+
+    draft_id = forms.IntegerField(required=False, min_value=1)
+    next = forms.CharField(required=False, max_length=512, widget=forms.HiddenInput())
+
+
+class OrderUpdateItemQtyForm(forms.Form):
+    """Изменение количества в строке черновика с контролем ревизии."""
+
+    revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
+    qty_requested = forms.DecimalField(
+        label="Количество",
+        min_value=Decimal("0.001"),
+        max_digits=12,
+        decimal_places=3,
+        widget=forms.NumberInput(
+            attrs={
+                "step": "0.001",
+                "min": "0.001",
+                "inputmode": "decimal",
+                "class": "order-qty-input",
+            }
+        ),
+    )
+
+
+class OrderRevisionActionForm(forms.Form):
+    """Подтверждение ревизии для POST-действий над заявкой/строкой."""
+
+    revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
 
 # TBD(depends: stage 10): Формы 3-шаговой анкеты подписки будут добавлены при реализации subscription_service.
 

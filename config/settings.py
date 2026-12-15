@@ -18,6 +18,7 @@ LOCAL_APPS = [
     "db.catalog.apps.CatalogConfig",
     "db.tasks.apps.TasksConfig",
     "db.exchange.apps.ExchangeConfig",
+    "db.orders.apps.OrdersConfig",
     "cli.apps.CliConfig",
     "web.apps.WebConfig",
 ]

@@ -57,5 +57,30 @@
             </form>
         </div>
     {% endif %}
+
+    <div class="account-orders-box">
+        <h2>Мои заявки</h2>
+        <dl class="account-summary">
+            <dt>Всего заявок</dt>
+            <dd>{{ orders_total_count }}</dd>
+            <dt>Черновиков</dt>
+            <dd>{{ orders_drafts_count }}</dd>
+            {% if orders_needs_confirmation_count %}
+                <dt>Требуют подтверждения</dt>
+                <dd><strong>{{ orders_needs_confirmation_count }}</strong></dd>
+            {% endif %}
+        </dl>
+
+        <div class="action-buttons">
+            <a href="{% url 'web:order_list' %}" class="btn btn-primary">Перейти к заявкам</a>
+            {% if can_create_order %}
+                <form method="post" action="{% url 'web:order_create_draft' %}" class="inline-form">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-secondary">Новый черновик</button>
+                </form>
+                <a href="{% url 'web:index' %}#price" class="btn btn-link">Добавить позиции из прайса</a>
+            {% endif %}
+        </div>
+    </div>
 </section>
 {% endblock %}

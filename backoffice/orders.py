@@ -1,0 +1,515 @@
+"""
+Регистрация B2C-заявок Order / OrderItem в Django Admin (ADR-013):
+- строго read-only карточка и inline-позиции (обход машины состояний и прямая правка line_total невозможны);
+- все переходы жизненного цикла (set_facts, mark_ready, mark_received, cancel) выполняются
+  через выделенные маршруты с передачей base_revision и делегированием в OrderService(source="admin").
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+import logging
+from typing import Any
+
+from django import forms
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseNotAllowed,
+)
+from django.shortcuts import redirect, render
+from django.urls import URLPattern, path
+from django.utils import timezone
+
+from backoffice.site import WorkshopAdminSite
+from core.dto import OrderFactLineData, OrderFactUpdateData
+from core.exceptions import (
+    OrderFactValidationError,
+    OrderInvalidStateError,
+    OrderNotFoundError,
+    OrderRevisionConflictError,
+    RowError,
+)
+from db.orders.models import Order, OrderItem, OrderStatus
+from services.order_service import CANCELLABLE_STATUSES, FACTS_ALLOWED_STATUSES
+
+logger = logging.getLogger(__name__)
+
+_MAX_DISPLAY_ERRORS = 50
+_DATETIME_LOCAL_FORMAT = "%Y-%m-%dT%H:%M"
+_DELIVERY_INPUT_FORMATS = (
+    _DATETIME_LOCAL_FORMAT,
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d %H:%M:%S",
+)
+
+
+def _format_row_error(row: int | None, message: str) -> str:
+    return f"Строка {row}: {message}" if row is not None else message
+
+
+def _actor_label(request: HttpRequest) -> str:
+    return getattr(request.user, "email", "") or request.user.get_username()
+
+
+class OrderRevisionForm(forms.Form):
+    """Минимальная форма передачи base_revision для POST-переходов статуса."""
+
+    base_revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
+
+
+class OrderFactsHeaderForm(forms.Form):
+    """Заголовок формы ввода факта и ожидаемого времени доставки."""
+
+    base_revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
+    delivery_expected_at = forms.DateTimeField(
+        label="Ожидаемые дата и время доставки",
+        required=False,
+        input_formats=_DELIVERY_INPUT_FORMATS,
+        widget=forms.DateTimeInput(
+            format=_DATETIME_LOCAL_FORMAT,
+            attrs={"type": "datetime-local"},
+        ),
+    )
+
+
+class OrderFactLineForm(forms.Form):
+    """Строка формы ввода факта и цены с привязкой строго по line_id."""
+
+    line_id = forms.UUIDField(widget=forms.HiddenInput())
+    qty_fact = forms.DecimalField(
+        label="Факт",
+        min_value=Decimal("0"),
+        max_digits=12,
+        decimal_places=3,
+        widget=forms.NumberInput(attrs={"step": "0.001", "min": "0"}),
+    )
+    price = forms.DecimalField(
+        label="Цена",
+        min_value=Decimal("0"),
+        max_digits=12,
+        decimal_places=2,
+        widget=forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+    )
+
+
+OrderFactLineFormSet = forms.formset_factory(OrderFactLineForm, extra=0)
+
+
+class OrderItemInline(admin.TabularInline):
+    model = OrderItem
+    fields = (
+        "sort_order",
+        "category",
+        "sku",
+        "name",
+        "unit",
+        "qty_requested",
+        "qty_fact",
+        "price",
+        "line_total",
+        "line_id",
+    )
+    readonly_fields = fields
+    ordering = ("sort_order", "id")
+    extra = 0
+    can_delete = False
+    show_change_link = False
+
+    def has_add_permission(
+        self,
+        request: HttpRequest,
+        obj: Order | None = None,
+    ) -> bool:
+        return False
+
+    def has_change_permission(
+        self,
+        request: HttpRequest,
+        obj: Order | None = None,
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self,
+        request: HttpRequest,
+        obj: Order | None = None,
+    ) -> bool:
+        return False
+
+
+class OrderAdmin(admin.ModelAdmin):
+    admin_site: WorkshopAdminSite
+
+    list_display = (
+        "id",
+        "user",
+        "status",
+        "revision",
+        "total_amount",
+        "delivery_expected_at",
+        "submitted_at",
+        "created_at",
+    )
+    list_filter = ("status", "created_at", "delivery_expected_at")
+    search_fields = ("=id", "user__email", "user__phone", "items__sku", "items__name")
+    ordering = ("-created_at", "-id")
+    readonly_fields = (
+        "id",
+        "user",
+        "status",
+        "revision",
+        "total_amount",
+        "delivery_expected_at",
+        "submitted_at",
+        "confirmed_at",
+        "cancelled_at",
+        "created_at",
+        "updated_at",
+    )
+    fields = readonly_fields
+    inlines = (OrderItemInline,)
+    change_form_template = "admin/orders/order/change_form.html"
+
+    def get_queryset(self, request: HttpRequest) -> Any:
+        return super().get_queryset(request).select_related("user")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self,
+        request: HttpRequest,
+        obj: Order | None = None,
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self,
+        request: HttpRequest,
+        obj: Order | None = None,
+    ) -> bool:
+        return False
+
+    def has_workflow_permission(self, request: HttpRequest) -> bool:
+        return request.user.has_perm("orders.manage_order_workflow")
+
+    def render_change_form(
+        self,
+        request: HttpRequest,
+        context: dict[str, Any],
+        add: bool = False,
+        change: bool = False,
+        form_url: str = "",
+        obj: Order | None = None,
+    ) -> HttpResponse:
+        if obj is not None:
+            can_manage = self.has_workflow_permission(request)
+            context.update(
+                {
+                    "has_workflow_permission": can_manage,
+                    "can_set_facts": can_manage
+                    and obj.status in FACTS_ALLOWED_STATUSES,
+                    "can_mark_ready": can_manage
+                    and obj.status == OrderStatus.IN_PROGRESS,
+                    "can_mark_received": can_manage
+                    and obj.status == OrderStatus.READY,
+                    "can_cancel": can_manage and obj.status in CANCELLABLE_STATUSES,
+                }
+            )
+        return super().render_change_form(
+            request,
+            context,
+            add=add,
+            change=change,
+            form_url=form_url,
+            obj=obj,
+        )
+
+    def get_urls(self) -> list[URLPattern]:
+        custom_urls = [
+            path(
+                "<int:order_id>/set-facts/",
+                self.admin_site.admin_view(self.set_facts_view),
+                name="orders_order_set_facts",
+            ),
+            path(
+                "<int:order_id>/mark-ready/",
+                self.admin_site.admin_view(self.mark_ready_view),
+                name="orders_order_mark_ready",
+            ),
+            path(
+                "<int:order_id>/mark-received/",
+                self.admin_site.admin_view(self.mark_received_view),
+                name="orders_order_mark_received",
+            ),
+            path(
+                "<int:order_id>/cancel/",
+                self.admin_site.admin_view(self.cancel_view),
+                name="orders_order_cancel",
+            ),
+        ]
+        return custom_urls + super().get_urls()
+
+    def _redirect_after_action(
+        self,
+        request: HttpRequest,
+        order_id: int,
+    ) -> HttpResponse:
+        if self.has_view_permission(request):
+            return redirect("admin:orders_order_change", order_id)
+        return redirect("admin:orders_order_changelist")
+
+    def _get_order_or_404(self, order_id: int) -> Order:
+        try:
+            return self.admin_site.order_service.get_order(
+                order_id,
+                select_user=True,
+                prefetch_items=True,
+            )
+        except OrderNotFoundError as exc:
+            raise Http404(str(exc)) from exc
+
+    def set_facts_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        if not self.has_workflow_permission(request):
+            raise PermissionDenied
+
+        order = self._get_order_or_404(order_id)
+        items = list(order.items.all())
+        items_by_id = {str(item.line_id): item for item in items}
+        row_errors: tuple[RowError, ...] = ()
+        remaining_errors = 0
+        actor = _actor_label(request)
+
+        if request.method == "POST":
+            header_form = OrderFactsHeaderForm(request.POST)
+            line_formset = OrderFactLineFormSet(request.POST, prefix="lines")
+            if header_form.is_valid() and line_formset.is_valid():
+                delivery_dt = header_form.cleaned_data["delivery_expected_at"]
+                if delivery_dt is not None and timezone.is_naive(delivery_dt):
+                    delivery_dt = timezone.make_aware(
+                        delivery_dt,
+                        timezone.get_current_timezone(),
+                    )
+                fact_lines = tuple(
+                    OrderFactLineData(
+                        line_id=form.cleaned_data["line_id"],
+                        qty_fact=form.cleaned_data["qty_fact"],
+                        price=form.cleaned_data["price"],
+                        source_row=idx,
+                    )
+                    for idx, form in enumerate(line_formset.forms, start=1)
+                )
+                payload = OrderFactUpdateData(
+                    order_id=order.pk,
+                    base_revision=header_form.cleaned_data["base_revision"],
+                    delivery_expected_at=delivery_dt,
+                    items=fact_lines,
+                )
+                try:
+                    updated = self.admin_site.order_service.apply_facts(
+                        payload,
+                        source="admin",
+                        expected_order_id=order.pk,
+                    )
+                except OrderNotFoundError as exc:
+                    raise Http404(str(exc)) from exc
+                except (OrderRevisionConflictError, OrderInvalidStateError) as exc:
+                    logger.warning(
+                        "Admin set_facts rejected for order #%d by %s: %s",
+                        order.pk,
+                        actor,
+                        exc,
+                    )
+                    messages.error(request, str(exc))
+                    return self._redirect_after_action(request, order.pk)
+                except OrderFactValidationError as exc:
+                    logger.warning(
+                        "Admin set_facts validation failed for order #%d (%d error(s)) by %s: %s",
+                        order.pk,
+                        len(exc.errors),
+                        actor,
+                        "; ".join(
+                            _format_row_error(row, msg) for row, msg in exc.errors
+                        ),
+                    )
+                    row_errors = exc.errors[:_MAX_DISPLAY_ERRORS]
+                    remaining_errors = max(
+                        0, len(exc.errors) - _MAX_DISPLAY_ERRORS
+                    )
+                else:
+                    logger.info(
+                        "Admin set_facts succeeded for order #%d (r%d, total=%s) by %s",
+                        updated.pk,
+                        updated.revision,
+                        updated.total_amount,
+                        actor,
+                    )
+                    messages.success(
+                        request,
+                        f"Факт и цены по заявке #{updated.pk} применены "
+                        f"(ревизия {updated.revision}, итого {updated.total_amount} ₽). "
+                        "Статус переведен в «Требует подтверждения».",
+                    )
+                    return self._redirect_after_action(request, updated.pk)
+        else:
+            if order.status not in FACTS_ALLOWED_STATUSES:
+                messages.warning(
+                    request,
+                    "Ввод факта и цен доступен только для заявок в статусе "
+                    "«Отправлена» или «Требует подтверждения».",
+                )
+                return self._redirect_after_action(request, order.pk)
+
+            initial_delivery = (
+                timezone.localtime(order.delivery_expected_at).strftime(
+                    _DATETIME_LOCAL_FORMAT
+                )
+                if order.delivery_expected_at is not None
+                else None
+            )
+            header_form = OrderFactsHeaderForm(
+                initial={
+                    "base_revision": order.revision,
+                    "delivery_expected_at": initial_delivery,
+                }
+            )
+            line_formset = OrderFactLineFormSet(
+                prefix="lines",
+                initial=[
+                    {
+                        "line_id": item.line_id,
+                        "qty_fact": (
+                            item.qty_fact
+                            if item.qty_fact is not None
+                            else item.qty_requested
+                        ),
+                        "price": item.price,
+                    }
+                    for item in items
+                ],
+            )
+
+        form_rows = [
+            (form, items_by_id.get(str(form["line_id"].value() or "")))
+            for form in line_formset.forms
+        ]
+        context = {
+            **self.admin_site.each_context(request),
+            "title": f"Ввод факта и цен — Заявка #{order.pk} (r{order.revision})",
+            "opts": self.model._meta,
+            "order": order,
+            "header_form": header_form,
+            "line_formset": line_formset,
+            "form_rows": form_rows,
+            "row_errors": row_errors,
+            "remaining_errors": remaining_errors,
+            "has_view_permission": self.has_view_permission(request),
+        }
+        return render(
+            request,
+            "admin/orders/order/set_facts.html",
+            context,
+        )
+
+    def _handle_simple_transition(
+        self,
+        request: HttpRequest,
+        order_id: int,
+        *,
+        action_name: str,
+        success_template: str,
+    ) -> HttpResponse:
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        if not self.has_workflow_permission(request):
+            raise PermissionDenied
+
+        form = OrderRevisionForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Отсутствует или некорректна ревизия заявки. Обновите страницу.",
+            )
+            return self._redirect_after_action(request, order_id)
+
+        base_revision: int = form.cleaned_data["base_revision"]
+        actor = _actor_label(request)
+        service = self.admin_site.order_service
+        try:
+            if action_name == "mark_ready":
+                updated = service.mark_ready(
+                    order_id,
+                    base_revision=base_revision,
+                    source="admin",
+                )
+            elif action_name == "mark_received":
+                updated = service.mark_received(
+                    order_id,
+                    base_revision=base_revision,
+                    source="admin",
+                )
+            elif action_name == "cancel":
+                updated = service.cancel_order(
+                    order_id,
+                    base_revision=base_revision,
+                    source="admin",
+                )
+            else:
+                raise ValueError(f"Unsupported transition: {action_name}")
+        except OrderNotFoundError as exc:
+            raise Http404(str(exc)) from exc
+        except (OrderRevisionConflictError, OrderInvalidStateError) as exc:
+            logger.warning(
+                "Admin %s rejected for order #%d by %s: %s",
+                action_name,
+                order_id,
+                actor,
+                exc,
+            )
+            messages.error(request, str(exc))
+            return self._redirect_after_action(request, order_id)
+
+        logger.info(
+            "Admin %s succeeded for order #%d (status=%s, r%d) by %s",
+            action_name,
+            updated.pk,
+            updated.status,
+            updated.revision,
+            actor,
+        )
+        messages.success(
+            request,
+            success_template.format(
+                order_id=updated.pk,
+                revision=updated.revision,
+            ),
+        )
+        return self._redirect_after_action(request, updated.pk)
+
+    def mark_ready_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        return self._handle_simple_transition(
+            request,
+            order_id,
+            action_name="mark_ready",
+            success_template="Заявка #{order_id} переведена в статус «Готова к выдаче» (ревизия {revision}).",
+        )
+
+    def mark_received_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        return self._handle_simple_transition(
+            request,
+            order_id,
+            action_name="mark_received",
+            success_template="Заявка #{order_id} переведена в статус «Получена» (ревизия {revision}).",
+        )
+
+    def cancel_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        return self._handle_simple_transition(
+            request,
+            order_id,
+            action_name="cancel",
+            success_template="Заявка #{order_id} отменена (ревизия {revision}).",
+        )

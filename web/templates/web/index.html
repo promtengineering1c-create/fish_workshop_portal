@@ -57,6 +57,36 @@
         </form>
     {% endif %}
 
+    {% if can_create_order %}
+        <div class="order-draft-bar">
+            <form method="post" action="{% url 'web:order_select_draft' %}" class="order-draft-select-form">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}#price">
+                <label for="active-draft-select">Добавлять позиции в:</label>
+                <select id="active-draft-select" name="draft_id">
+                    <option value="">Новый черновик</option>
+                    {% for draft in order_drafts %}
+                        <option value="{{ draft.pk }}" {% if active_draft_id == draft.pk %}selected{% endif %}>
+                            Черновик #{{ draft.pk }} ({{ draft.total_amount|floatformat:2 }} ₽)
+                        </option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-secondary">Выбрать</button>
+            </form>
+
+            <div class="order-draft-links">
+                {% if active_draft_id %}
+                    <a href="{% url 'web:order_detail' active_draft_id %}" class="btn btn-primary">Открыть черновик #{{ active_draft_id }}</a>
+                {% endif %}
+                <a href="{% url 'web:order_list' %}" class="btn btn-link">Все заявки</a>
+            </div>
+        </div>
+    {% endif %}
+
+     <div id="price-table">
+         {% include "web/partials/price_table.html" %}
+     </div>
+    
     <div id="price-table">
         {% include "web/partials/price_table.html" %}
     </div>

@@ -57,3 +57,29 @@ class CatalogRepository:
         """Возвращает монотонный маркер версии текущего слепка MAX(Product.id)."""
         return Product.objects.aggregate(max_id=Max("id"))["max_id"]
 
+    def get_by_category_and_sku(
+        self,
+        category: str,
+        sku: str,
+    ) -> Product | None:
+        """Возвращает актуальную позицию каталога по составному ключу (category, sku)."""
+        return Product.objects.filter(category=category, sku=sku).first()
+
+    def get_map_by_keys(
+        self,
+        keys: Sequence[tuple[str, str]],
+    ) -> dict[tuple[str, str], Product]:
+        """
+        Пакетная выборка позиций каталога по парам (category, sku) за один запрос
+        (для подстановки актуальных цен при копировании прошлой заявки в новый черновик).
+        """
+        key_set = set(keys)
+        if not key_set:
+            return {}
+        skus = {sku for _, sku in key_set}
+        products = Product.objects.filter(sku__in=skus)
+        return {
+            (product.category, product.sku): product
+            for product in products
+            if (product.category, product.sku) in key_set
+        }

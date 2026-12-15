@@ -6,11 +6,16 @@ from django.urls import include, path
 
 from api.routers import api
 from backoffice.registry import build_admin_site
-from config.container import get_account_service, get_catalog_service
+from config.container import (
+    get_account_service,
+    get_catalog_service,
+    get_order_service,
+)
 
 admin_site = build_admin_site(
     catalog_service_factory=get_catalog_service,
     account_service_factory=get_account_service,
+    order_service_factory=get_order_service,
 )
 
 urlpatterns = [

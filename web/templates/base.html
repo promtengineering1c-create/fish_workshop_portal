@@ -44,6 +44,7 @@
             <div class="nav-auth">
                 {% if request.user.is_authenticated %}
                     <a href="{% url 'web:account_dashboard' %}">Личный кабинет</a>
+                    <a href="{% url 'web:order_list' %}">Мои заявки</a>
                     <form method="post" action="{% url 'web:logout' %}" class="inline-logout-form">
                         {% csrf_token %}
                         <button type="submit">Выйти</button>

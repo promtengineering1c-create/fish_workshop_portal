@@ -1,0 +1,125 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+    {% if has_view_permission %}
+        &rsaquo; <a href="{% url opts|admin_urlname:'change' order.pk %}">Заявка #{{ order.pk }}</a>
+    {% else %}
+        &rsaquo; Заявка #{{ order.pk }}
+    {% endif %}
+    &rsaquo; Ввод факта и цен
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+    <div class="module" style="padding: 12px 16px; margin-bottom: 16px;">
+        <p style="margin: 0;">
+            <strong>Заявка #{{ order.pk }}</strong> |
+            Клиент: <strong>{{ order.user.email }}</strong>
+            {% if order.user.phone %} ({{ order.user.phone }}){% endif %} |
+            Текущий статус: <strong>{{ order.get_status_display }}</strong> |
+            Ревизия: <strong>{{ order.revision }}</strong>
+        </p>
+    </div>
+
+    {% if row_errors or header_form.errors or line_formset.non_form_errors or line_formset.errors %}
+        <div class="errornote">
+            <p>Не удалось применить факт и цены. Исправьте указанные ошибки:</p>
+            {% if row_errors %}
+                <ul>
+                    {% for row_num, msg in row_errors %}
+                        <li>{% if row_num %}Строка {{ row_num }}: {% endif %}{{ msg }}</li>
+                    {% endfor %}
+                </ul>
+                {% if remaining_errors %}
+                    <p>И ещё {{ remaining_errors }} ошибок (полный список в логах сервера).</p>
+                {% endif %}
+            {% endif %}
+            {% if header_form.non_field_errors %}
+                {{ header_form.non_field_errors }}
+            {% endif %}
+            {% if line_formset.non_form_errors %}
+                {{ line_formset.non_form_errors }}
+            {% endif %}
+        </div>
+    {% endif %}
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        {{ header_form.base_revision }}
+        {{ line_formset.management_form }}
+
+        <fieldset class="module aligned">
+            <h2>Параметры доставки</h2>
+            <div class="form-row">
+                <div>
+                    {{ header_form.delivery_expected_at.label_tag }}
+                    {{ header_form.delivery_expected_at }}
+                    {{ header_form.delivery_expected_at.errors }}
+                    <p class="help">Локальное время магазина (опционально).</p>
+                </div>
+            </div>
+        </fieldset>
+
+        <fieldset class="module">
+            <h2>Фактическое количество и цены по строкам</h2>
+            <p class="help" style="padding: 8px 12px 0;">
+                Для отсутствующей на складе позиции укажите <code>0</code> в поле «Факт». Суммы строк и итог пересчитываются автоматически.
+            </p>
+            <table style="width: 100%;">
+                <thead>
+                    <tr>
+                        <th>№</th>
+                        <th>Категория</th>
+                        <th>Артикул</th>
+                        <th>Наименование</th>
+                        <th>Ед.</th>
+                        <th>Запрошено</th>
+                        <th>Факт</th>
+                        <th>Цена, ₽</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for form, item in form_rows %}
+                        <tr>
+                            <td>
+                                {{ forloop.counter }}
+                                {{ form.line_id }}
+                                {% if form.non_field_errors %}
+                                    <div class="errorlist">{{ form.non_field_errors }}</div>
+                                {% endif %}
+                            </td>
+                            <td>{% if item %}{{ item.category|default:"—" }}{% else %}—{% endif %}</td>
+                            <td>{% if item %}{{ item.sku }}{% else %}—{% endif %}</td>
+                            <td>{% if item %}{{ item.name }}{% else %}—{% endif %}</td>
+                            <td>{% if item %}{{ item.unit }}{% else %}—{% endif %}</td>
+                            <td>{% if item %}{{ item.qty_requested }}{% else %}—{% endif %}</td>
+                            <td>
+                                {{ form.qty_fact }}
+                                {{ form.qty_fact.errors }}
+                            </td>
+                            <td>
+                                {{ form.price }}
+                                {{ form.price.errors }}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </fieldset>
+
+        <div class="submit-row">
+            <input type="submit" value="Применить факт и перевести в «Требует подтверждения»" class="default">
+            {% if has_view_permission %}
+                <a href="{% url opts|admin_urlname:'change' order.pk %}" class="closelink">Отмена</a>
+            {% else %}
+                <a href="{% url opts|admin_urlname:'changelist' %}" class="closelink">К списку заявок</a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}

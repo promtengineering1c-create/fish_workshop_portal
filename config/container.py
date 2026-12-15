@@ -20,6 +20,7 @@ from core.interfaces import (
 )
 from db.catalog.repositories import CatalogRepository
 from db.exchange.repositories import ExchangeRepository
+from db.orders.repositories import OrderRepository
 from db.tasks.repositories import TaskRepository
 from db.users.repositories import ActionTokenRepository, UserRepository
 from integrations.captcha.stub import StubCaptchaProvider
@@ -33,6 +34,7 @@ from services.account_service import AccountService
 from services.catalog_service import CatalogService
 from services.exchange.handlers import build_exchange_handlers
 from services.exchange.processor import ExchangeProcessor
+from services.order_service import OrderService
 from services.xlsx_generator import XlsxPriceGenerator
 
 
@@ -144,6 +146,20 @@ def get_action_token_repository() -> ActionTokenRepository:
 @lru_cache(maxsize=1)
 def get_exchange_repository() -> ExchangeRepository:
     return ExchangeRepository()
+
+
+@lru_cache(maxsize=1)
+def get_order_repository() -> OrderRepository:
+    return OrderRepository()
+
+
+@lru_cache(maxsize=1)
+def get_order_service() -> OrderService:
+    return OrderService(
+        order_repository=get_order_repository(),
+        catalog_repository=get_catalog_repository(),
+        user_repository=get_user_repository(),
+    )
 
 
 @lru_cache(maxsize=1)

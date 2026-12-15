@@ -209,4 +209,76 @@ class ExchangePacketConflictError(ExchangeError):
 
 
 class ExchangeUnsupportedEventError(ExchangeError):
-    """Незарегистрированная пара (event_type, schema_version) в диспетчере обмена."""           
+    """Незарегистрированная пара (event_type, schema_version) в диспетчере обмена."""  
+
+class OrderError(FishWorkshopError):
+    """Базовое исключение контура B2C-заявок (Этап 8)."""
+
+
+class OrderNotFoundError(OrderError):
+    """Заявка не найдена или не принадлежит текущему пользователю."""
+
+
+class OrderAccessDeniedError(OrderError):
+    """У пользователя отсутствует подтвержденный допуск (OrderAccessStatus.APPROVED)."""
+
+
+class OrderProductNotFoundError(OrderError):
+    """Позиция каталога (category, sku) не найдена в актуальном прайсе."""
+
+
+class OrderItemNotFoundError(OrderError):
+    """Строка заявки с указанным line_id не найдена."""
+
+
+class OrderInvalidStateError(OrderError):
+    """Операция или переход статуса недопустимы в текущем состоянии заявки."""
+
+
+class OrderEmptyError(OrderError):
+    """Невозможно оформить заявку без позиций."""
+
+
+class OrderRevisionConflictError(OrderError):
+    """
+    Конфликт версий заявки (expected_revision / base_revision != order.revision).
+    В веб-формах и админке требует перечитать заявку; в 1С REST API маппится на HTTP 409 (revision_conflict).
+    """
+
+    def __init__(self, expected_revision: int, actual_revision: int) -> None:
+        self.expected_revision = expected_revision
+        self.actual_revision = actual_revision
+        super().__init__(
+            "Заявка была изменена другим действием "
+            f"(ожидалась ревизия {expected_revision}, актуальная — {actual_revision})."
+        )
+
+
+class OrderValidationError(OrderError):
+    """Невалидные значения полей заявки (количество, цена, дата доставки)."""
+
+
+class OrderFactParseError(OrderError):
+    """Ошибки формата .xlsx при обратной загрузке факта по заявке (Этап 8.3)."""
+
+    def __init__(self, errors: Sequence[RowError]) -> None:
+        self.errors: tuple[RowError, ...] = tuple(errors)
+        super().__init__(
+            _format_row_errors(
+                self.errors,
+                default_message="Ошибка разбора файла факта по заявке.",
+            )
+        )
+
+
+class OrderFactValidationError(OrderError):
+    """Нарушение доменных инвариантов при применении факта/цен (Этапы 8.1, 8.3, 8.4)."""
+
+    def __init__(self, errors: Sequence[RowError]) -> None:
+        self.errors: tuple[RowError, ...] = tuple(errors)
+        super().__init__(
+            _format_row_errors(
+                self.errors,
+                default_message="Ошибка валидации фактических данных по заявке.",
+            )
+        )             

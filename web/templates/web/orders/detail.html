@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% load l10n %}
+
+{% block title %}Заявка #{{ order.pk }} — Уральская рыба{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block canonical %}{% endblock %}
+
+{% block content %}
+<section class="order-detail-section">
+    <p><a href="{% url 'web:order_list' %}">&larr; К списку заявок</a></p>
+
+    <h1>Заявка #{{ order.pk }}</h1>
+
+    <dl class="order-summary">
+        <dt>Статус</dt>
+        <dd>{{ order.get_status_display }}</dd>
+
+        <dt>Ревизия</dt>
+        <dd>{{ order.revision }}</dd>
+
+        <dt>Итоговая сумма</dt>
+        <dd><strong>{{ order.total_amount|floatformat:2 }} ₽</strong></dd>
+
+        {% if order.delivery_expected_at %}
+            <dt>Ожидаемые дата и время доставки</dt>
+            <dd>{{ order.delivery_expected_at|date:"d.m.Y H:i" }}</dd>
+        {% endif %}
+
+        {% if order.submitted_at %}
+            <dt>Оформлена</dt>
+            <dd>{{ order.submitted_at|date:"d.m.Y H:i" }}</dd>
+        {% endif %}
+
+        {% if order.confirmed_at %}
+            <dt>Подтверждена</dt>
+            <dd>{{ order.confirmed_at|date:"d.m.Y H:i" }}</dd>
+        {% endif %}
+
+        {% if order.cancelled_at %}
+            <dt>Отменена</dt>
+            <dd>{{ order.cancelled_at|date:"d.m.Y H:i" }}</dd>
+        {% endif %}
+    </dl>
+
+    {% if order.status == OrderStatus.DRAFT and not can_edit_draft %}
+        <div class="alert alert-warning" role="alert">
+            Редактирование и оформление черновика недоступны без активного допуска к заявкам. Вы можете просмотреть позиции или удалить черновик.
+        </div>
+    {% endif %}
+
+    {% if order.status == OrderStatus.NEEDS_CONFIRMATION %}
+        <div class="alert alert-info" role="alert">
+            По заявке уточнены фактическое количество, цены и/или время доставки. Проверьте строки ниже и подтвердите условия, чтобы перевести заявку в работу.
+        </div>
+    {% endif %}
+
+    <div class="order-actions">
+        {% if can_edit_draft %}
+            {% if not is_active_draft %}
+                <form method="post" action="{% url 'web:order_select_draft' %}" class="inline-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="draft_id" value="{{ order.pk }}">
+                    <input type="hidden" name="next" value="{% url 'web:index' %}#price">
+                    <button type="submit" class="btn btn-secondary">Добавить позиции из прайса</button>
+                </form>
+            {% else %}
+                <a href="{% url 'web:index' %}#price" class="btn btn-secondary">Добавить позиции из прайса</a>
+            {% endif %}
+
+            {% if items %}
+                <form method="post" action="{% url 'web:order_submit' order.pk %}" class="inline-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="revision" value="{{ order.revision }}">
+                    <button type="submit" class="btn btn-primary">Оформить заявку</button>
+                </form>
+            {% endif %}
+        {% endif %}
+
+        {% if can_confirm %}
+            <form method="post" action="{% url 'web:order_confirm' order.pk %}" class="inline-form">
+                {% csrf_token %}
+                <input type="hidden" name="revision" value="{{ order.revision }}">
+                <button type="submit" class="btn btn-primary">Подтвердить условия</button>
+            </form>
+        {% endif %}
+
+        {% if can_cancel %}
+            <form method="post" action="{% url 'web:order_cancel' order.pk %}" class="inline-form">
+                {% csrf_token %}
+                <input type="hidden" name="revision" value="{{ order.revision }}">
+                <button type="submit" class="btn btn-danger">Отменить заявку</button>
+            </form>
+        {% endif %}
+
+        {% if can_delete_draft %}
+            <form method="post" action="{% url 'web:order_delete_draft' order.pk %}" class="inline-form">
+                {% csrf_token %}
+                <input type="hidden" name="revision" value="{{ order.revision }}">
+                <button type="submit" class="btn btn-danger">Удалить черновик</button>
+            </form>
+        {% endif %}
+
+        {% if can_create_order %}
+            <form method="post" action="{% url 'web:order_copy' order.pk %}" class="inline-form">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary">Копировать в новый черновик</button>
+            </form>
+        {% endif %}
+
+        {# TBD(stage 8.2): кнопка скачивания order_{id}_r{revision}.xlsx #}
+    </div>
+
+    <h2>Позиции заявки</h2>
+    {% if items %}
+        <table class="order-items-table">
+            <thead>
+                <tr>
+                    <th>№</th>
+                    <th>Категория</th>
+                    <th>Артикул</th>
+                    <th>Наименование</th>
+                    <th>Ед.</th>
+                    <th>Запрошено</th>
+                    {% if order.status != OrderStatus.DRAFT %}
+                        <th>Факт</th>
+                    {% endif %}
+                    <th>Цена, ₽</th>
+                    <th>Сумма, ₽</th>
+                    {% if can_edit_draft %}
+                        <th>Действия</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ item.category|default:"—" }}</td>
+                        <td>{{ item.sku }}</td>
+                        <td>{{ item.name }}</td>
+                        <td>{{ item.unit }}</td>
+                        <td>
+                            {% if can_edit_draft %}
+                                <form method="post" action="{% url 'web:order_update_item_qty' order.pk item.line_id %}" class="inline-qty-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="revision" value="{{ order.revision }}">
+                                    <input
+                                        type="number"
+                                        name="qty_requested"
+                                        value="{{ item.qty_requested|unlocalize }}"
+                                        min="0.001"
+                                        step="0.001"
+                                        inputmode="decimal"
+                                        class="order-qty-input"
+                                        aria-label="Количество для {{ item.name }}"
+                                        required
+                                    >
+                                    <button type="submit" class="btn btn-secondary">Сохранить</button>
+                                </form>
+                            {% else %}
+                                {{ item.qty_requested }}
+                            {% endif %}
+                        </td>
+                        {% if order.status != OrderStatus.DRAFT %}
+                            <td>{% if item.qty_fact is not None %}{{ item.qty_fact }}{% else %}—{% endif %}</td>
+                        {% endif %}
+                        <td>{{ item.price|floatformat:2 }}</td>
+                        <td>{{ item.line_total|floatformat:2 }}</td>
+                        {% if can_edit_draft %}
+                            <td>
+                                <form method="post" action="{% url 'web:order_duplicate_item' order.pk item.line_id %}" class="inline-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="revision" value="{{ order.revision }}">
+                                    <button type="submit" class="btn btn-secondary">Дублировать</button>
+                                </form>
+                                <form method="post" action="{% url 'web:order_remove_item' order.pk item.line_id %}" class="inline-form">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="revision" value="{{ order.revision }}">
+                                    <button type="submit" class="btn btn-link">Удалить</button>
+                                </form>
+                            </td>
+                        {% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="{% if order.status != OrderStatus.DRAFT %}8{% else %}7{% endif %}" scope="row">Итого</th>
+                    <td><strong>{{ order.total_amount|floatformat:2 }} ₽</strong></td>
+                    {% if can_edit_draft %}<td></td>{% endif %}
+                </tr>
+            </tfoot>
+        </table>
+    {% else %}
+        <p>В заявке пока нет позиций.</p>
+    {% endif %}
+</section>
+{% endblock %}
