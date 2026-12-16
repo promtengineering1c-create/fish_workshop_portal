@@ -6,6 +6,8 @@
 
 {% block content %}
 <section class="account-section">
+    <p><a href="{% url 'web:index' %}">&larr; На главную</a></p>
+
     <h1>Личный кабинет</h1>
 
     <dl class="account-summary">
@@ -73,13 +75,6 @@
 
         <div class="action-buttons">
             <a href="{% url 'web:order_list' %}" class="btn btn-primary">Перейти к заявкам</a>
-            {% if can_create_order %}
-                <form method="post" action="{% url 'web:order_create_draft' %}" class="inline-form">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-secondary">Новый черновик</button>
-                </form>
-                <a href="{% url 'web:index' %}#price" class="btn btn-link">Добавить позиции из прайса</a>
-            {% endif %}
         </div>
     </div>
 </section>

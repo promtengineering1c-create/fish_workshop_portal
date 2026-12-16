@@ -16,6 +16,15 @@
         </p>
     {% endif %}
 
+    {% if can_create_order %}
+        <form id="price-order-form" method="post" action="{% url 'web:order_add_items' %}">
+            {% csrf_token %}
+            {% if active_draft_id %}
+                <input type="hidden" name="order_id" value="{{ active_draft_id }}">
+            {% endif %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}#price">
+    {% endif %}
+    
     <div class="price-table-wrap">
         <table class="price-table" aria-label="Прайс-лист продукции Уральская рыба">
             <thead>
@@ -60,27 +69,23 @@
                             </td>
                             {% if can_create_order %}
                                 <td class="col-order">
-                                    <form method="post" action="{% url 'web:order_add_item' %}" class="order-add-form">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="category" value="{{ item.category }}">
-                                        <input type="hidden" name="sku" value="{{ item.sku }}">
-                                        {% if active_draft_id %}
-                                            <input type="hidden" name="order_id" value="{{ active_draft_id }}">
-                                        {% endif %}
-                                        <input type="hidden" name="next" value="{{ request.get_full_path }}#price">
-                                        <input
-                                            type="number"
-                                            name="qty_requested"
-                                            value="1"
-                                            min="0.001"
-                                            step="0.001"
-                                            inputmode="decimal"
-                                            class="order-qty-input"
-                                            aria-label="Количество для {{ item.name }}"
-                                            required
-                                        >
-                                        <button type="submit" class="btn btn-secondary">В заявку</button>
-                                    </form>
+                                    <input
+                                        type="hidden"
+                                        name="cat_{{ forloop.parentloop.counter0 }}_{{ forloop.counter0 }}"
+                                        value="{{ item.category }}"
+                                    >
+                                    <input
+                                        type="hidden"
+                                        name="sku_{{ forloop.parentloop.counter0 }}_{{ forloop.counter0 }}"
+                                        value="{{ item.sku }}"
+                                    >
+                                    <input
+                                        type="checkbox"
+                                        name="selected"
+                                        value="{{ forloop.parentloop.counter0 }}_{{ forloop.counter0 }}"
+                                        class="order-select-checkbox"
+                                        aria-label="Добавить {{ item.name }} в заявку"
+                                    >   
                                 </td>
                             {% endif %}
                         </tr>
@@ -89,4 +94,13 @@
             </tbody>
         </table>
     </div>
+
+    {% if can_create_order %}
+            <div class="price-order-actions">
+                <button type="submit" class="btn btn-primary">
+                    {% if active_draft_id %}Добавить в черновик{% else %}Создать черновик{% endif %}
+                </button>
+            </div>
+        </form>
+    {% endif %}
 {% endif %}

@@ -166,6 +166,9 @@ class SecuritySettings(_BaseDomainSettings):
     api_token: ApiTokenSecretStr
     rate_limit_per_minute: Annotated[int, Field(gt=0)] = 60
     auth_rate_limit_per_minute: Annotated[int, Field(gt=0)] = 10
+    login_max_failed_attempts: Annotated[int, Field(ge=1, le=20)] = 5
+    login_lockout_seconds: Annotated[int, Field(ge=60, le=3600)] = 300
+    login_attempt_window_seconds: Annotated[int, Field(ge=60, le=3600)] = 900
     otp_ttl_seconds: Annotated[int, Field(ge=60, le=3600)] = 600
     otp_max_attempts: Annotated[int, Field(ge=1, le=10)] = 5
     otp_resend_cooldown_seconds: Annotated[int, Field(ge=10, le=600)] = 60

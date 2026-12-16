@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from django.contrib import messages
@@ -32,12 +33,12 @@ from core.exceptions import (
 )
 from db.orders.models import OrderStatus
 from db.users.models import OrderAccessStatus, User
-from services.order_service import CANCELLABLE_STATUSES
+from services.order_service import CANCELLABLE_STATUSES, ZERO_DECIMAL
 from web.forms import (
-    OrderAddItemForm,
+    OrderAddItemsForm,
     OrderRevisionActionForm,
+    OrderSaveDraftForm,
     OrderSelectDraftForm,
-    OrderUpdateItemQtyForm,
 )
 from web.views_account import ensure_verified_user
 
@@ -122,6 +123,9 @@ def order_detail_view(request: HttpRequest, order_id: int) -> HttpResponse:
         "can_delete_draft": is_draft,
         "can_confirm": order.status == OrderStatus.NEEDS_CONFIRMATION,
         "can_cancel": order.status in CANCELLABLE_STATUSES,
+        "has_zero_qty_items": is_draft and any(
+            item.qty_requested == ZERO_DECIMAL for item in items
+        ),
         "is_active_draft": (
             is_draft
             and request.session.get(ACTIVE_ORDER_DRAFT_SESSION_KEY) == order.pk
@@ -146,7 +150,7 @@ def order_create_draft_view(request: HttpRequest) -> HttpResponse:
         return redirect("web:account_dashboard")
 
     request.session[ACTIVE_ORDER_DRAFT_SESSION_KEY] = draft.pk
-    messages.success(request, f"Создан новый черновик заявки #{draft.pk}.")
+    messages.success(request, f"Создан новый черновик: {draft.draft_title}.")
     return redirect("web:order_detail", order_id=draft.pk)
 
 
@@ -194,33 +198,47 @@ def order_select_draft_view(request: HttpRequest) -> HttpResponse:
         return redirect(target_url)
 
     request.session[ACTIVE_ORDER_DRAFT_SESSION_KEY] = order.pk
-    messages.info(request, f"Активный черновик для добавления: заявка #{order.pk}.")
+    messages.info(request, f"Активный черновик для добавления: {order.draft_title}.")
     return redirect(target_url)
 
 
 @never_cache
 @login_required
 @require_POST
-def order_add_item_view(request: HttpRequest) -> HttpResponse:
+def order_add_items_view(request: HttpRequest) -> HttpResponse:
     unverified_redirect = ensure_verified_user(request)
     if unverified_redirect is not None:
         return unverified_redirect
 
-    form = OrderAddItemForm(request.POST)
+    form = OrderAddItemsForm(request.POST)  
     fallback = reverse("web:index") + "#price"
     if not form.is_valid():
-        messages.error(request, "Проверьте корректность количества для добавления в заявку.")
+        messages.error(request, "Некорректные параметры добавления позиций.")
         return redirect(fallback)
 
     target_url = _safe_next_url(request, form.cleaned_data.get("next"), fallback)
     target_order_id: int | None = form.cleaned_data.get("order_id")
+    selected_indices = request.POST.getlist("selected")
+    if not selected_indices:
+        messages.warning(request, "Выберите хотя бы одну позицию из прайс-листа.")
+        return redirect(target_url)
+
+    keys: list[tuple[str, str]] = []
+    for idx in selected_indices:
+        category = request.POST.get(f"cat_{idx}", "")
+        sku = (request.POST.get(f"sku_{idx}") or "").strip()
+        if not sku:
+            messages.error(
+                request,
+                "Некорректный состав выбранных позиций. Обновите страницу.",
+            )
+            return redirect(target_url)
+        keys.append((category, sku))
 
     try:
-        order, item = get_order_service().add_item_from_catalog(
+        order, added_count = get_order_service().add_items_from_catalog(
             request.user.pk,
-            category=form.cleaned_data["category"],
-            sku=form.cleaned_data["sku"],
-            qty_requested=form.cleaned_data["qty_requested"],
+            keys,
             order_id=target_order_id,
         )
     except OrderAccessDeniedError as exc:
@@ -238,10 +256,9 @@ def order_add_item_view(request: HttpRequest) -> HttpResponse:
     request.session[ACTIVE_ORDER_DRAFT_SESSION_KEY] = order.pk
     messages.success(
         request,
-        f"Позиция «{item.name}» ({item.qty_requested} {item.unit}) "
-        f"добавлена в черновик #{order.pk}.",
-    )
-    return redirect(target_url)
+        f"В {order.draft_title} добавлено позиций: {added_count}.",
+     )
+    return redirect("web:order_detail", order_id=order.pk)
 
 
 @never_cache
@@ -253,7 +270,7 @@ def order_copy_view(request: HttpRequest, order_id: int) -> HttpResponse:
         return unverified_redirect
 
     try:
-        new_draft = get_order_service().copy_order_to_draft(
+        result = get_order_service().copy_order_to_draft(
             request.user.pk,
             order_id,
         )
@@ -266,37 +283,60 @@ def order_copy_view(request: HttpRequest, order_id: int) -> HttpResponse:
         messages.error(request, str(exc))
         return redirect("web:order_detail", order_id=order_id)
 
+    new_draft = result.order
     request.session[ACTIVE_ORDER_DRAFT_SESSION_KEY] = new_draft.pk
     messages.success(
         request,
-        f"Создан новый черновик #{new_draft.pk} на основе заявки #{order_id}.",
+        f"Создан новый черновик: {new_draft.draft_title}.",
     )
+    if result.skipped_items:
+        messages.warning(
+            request,
+            "Позиции отсутствуют в актуальном прайсе и не перенесены: "
+            + ", ".join(result.skipped_items),
+        )
     return redirect("web:order_detail", order_id=new_draft.pk)
 
 
 @never_cache
 @login_required
 @require_POST
-def order_update_item_qty_view(
+def order_save_draft_view(
     request: HttpRequest,
     order_id: int,
-    line_id: UUID,
 ) -> HttpResponse:
     unverified_redirect = ensure_verified_user(request)
     if unverified_redirect is not None:
         return unverified_redirect
 
-    form = OrderUpdateItemQtyForm(request.POST)
+    form = OrderSaveDraftForm(request.POST)
     if not form.is_valid():
-        messages.error(request, "Укажите корректное количество больше нуля.")
+        messages.error(
+            request,
+            "Проверьте название черновика и ревизию заявки. Обновите страницу.",
+        )
         return redirect("web:order_detail", order_id=order_id)
 
+    qty_by_line_id: dict[UUID, Decimal] = {}
+    for field_name, raw_value in request.POST.items():
+        if not field_name.startswith("qty_"):
+            continue
+        try:
+            line_id = UUID(field_name.removeprefix("qty_"))
+            qty_by_line_id[line_id] = Decimal(raw_value.strip().replace(",", "."))
+        except (ValueError, InvalidOperation):
+            messages.error(
+                request,
+                "Укажите корректное числовое количество (0 или больше) для всех строк.",
+            )
+            return redirect("web:order_detail", order_id=order_id)
+    
     try:
-        get_order_service().update_item_qty(
+        _, changed = get_order_service().update_draft(
             request.user.pk,
             order_id,
-            line_id,
-            qty_requested=form.cleaned_data["qty_requested"],
+            draft_name=form.cleaned_data["draft_name"],
+            qty_by_line_id=qty_by_line_id,
             expected_revision=form.cleaned_data["revision"],
         )
     except OrderAccessDeniedError as exc:
@@ -312,7 +352,18 @@ def order_update_item_qty_view(
     except (OrderItemNotFoundError, OrderInvalidStateError, OrderValidationError) as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Количество обновлено.")
+        if changed:
+            messages.success(
+                request,
+                "Черновик сохранен.",
+                extra_tags="order_draft_inline",
+            )
+        else:
+            messages.info(
+                request,
+                "Изменений нет.",
+                extra_tags="order_draft_inline",
+            )
 
     return redirect("web:order_detail", order_id=order_id)
 
@@ -433,7 +484,7 @@ def order_delete_draft_view(request: HttpRequest, order_id: int) -> HttpResponse
         return redirect("web:order_detail", order_id=order_id)
 
     _clear_active_draft_if_matches(request, order_id)
-    messages.success(request, f"Черновик #{order_id} удален.")
+    messages.success(request, "Черновик удален.")
     return redirect("web:order_list")
 
 
@@ -451,7 +502,7 @@ def order_submit_view(request: HttpRequest, order_id: int) -> HttpResponse:
         return redirect("web:order_detail", order_id=order_id)
 
     try:
-        order = get_order_service().submit_order(
+        result = get_order_service().submit_order(
             request.user.pk,
             order_id,
             expected_revision=form.cleaned_data["revision"],
@@ -471,7 +522,13 @@ def order_submit_view(request: HttpRequest, order_id: int) -> HttpResponse:
         messages.error(request, str(exc))
         return redirect("web:order_detail", order_id=order_id)
 
+    order = result.order
     _clear_active_draft_if_matches(request, order.pk)
+    if result.removed_zero_count > 0:
+        messages.warning(
+            request,
+            f"Позиции с количеством 0 удалены при оформлении ({result.removed_zero_count} шт.).",
+        )
     messages.success(request, f"Заявка #{order.pk} оформлена и отправлена в обработку.")
     return redirect("web:order_detail", order_id=order.pk)
 

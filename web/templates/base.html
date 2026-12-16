@@ -42,6 +42,7 @@
        <nav class="site-nav" aria-label="Основная навигация">
             <a href="{% url 'web:index' %}" class="site-brand">Уральская рыба</a>
             <div class="nav-auth">
+                <a href="{% url 'web:index' %}">Главная</a>
                 {% if request.user.is_authenticated %}
                     <a href="{% url 'web:account_dashboard' %}">Личный кабинет</a>
                     <a href="{% url 'web:order_list' %}">Мои заявки</a>
@@ -62,10 +63,11 @@
         {% if messages %}
             <div id="messages-container" class="django-messages">
                 {% for message in messages %}
-                    <div class="message {% if message.tags %}{{ message.tags }}{% endif %}" role="alert">
-                        {{ message }}
-                    </div>
-                {% endfor %}
+                    {% if "order_draft_inline" not in message.tags %}
+                        <div class="message {% if message.tags %}{{ message.tags }}{% endif %}" role="alert">
+                            {{ message }}
+                        </div>
+                    {% endif %}                {% endfor %}
             </div>
         {% endif %}
 

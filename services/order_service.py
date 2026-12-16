@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
@@ -40,6 +41,7 @@ from db.users.repositories import UserRepository
 
 ZERO_DECIMAL = Decimal("0")
 ZERO_MONEY = Decimal("0.00")
+ZERO_QTY = Decimal("0.000")
 MONEY_QUANT = Decimal("0.01")
 QTY_QUANT = Decimal("0.001")
 MAX_QTY = Decimal("999999999.999")
@@ -47,6 +49,7 @@ MAX_PRICE = Decimal("9999999999.99")
 MAX_AMOUNT = Decimal("999999999999.99")
 MAX_QTY_DECIMALS = 3
 MAX_PRICE_DECIMALS = 2
+MAX_DRAFT_NAME_LEN = 120
 
 FACTS_ALLOWED_STATUSES: frozenset[OrderStatus] = frozenset(
     {
@@ -63,6 +66,21 @@ CANCELLABLE_STATUSES: frozenset[OrderStatus] = frozenset(
     }
 )
 
+
+@dataclass(frozen=True, slots=True)
+class OrderCopyResult:
+    """Результат копирования заявки в новый черновик с актуальными ценами."""
+
+    order: Order
+    skipped_items: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class OrderSubmitResult:
+    """Результат оформления черновика (включая число удаленных строк с qty_requested=0)."""
+
+    order: Order
+    removed_zero_count: int = 0
 
 def _has_excess_decimals(value: Decimal, max_decimals: int) -> bool:
     exponent = value.normalize().as_tuple().exponent
@@ -326,15 +344,82 @@ class OrderService:
             self._recalculate_draft_total_and_bump_revision(order)
             return order, item
 
+    def add_items_from_catalog(
+        self,
+        user_id: int,
+        keys: Sequence[tuple[str, str]],
+        *,
+        order_id: int | None = None,
+        expected_revision: int | None = None,
+    ) -> tuple[Order, int]:
+        """
+        Пакетно добавляет выбранные на витрине позиции в новый или существующий DRAFT
+        с начальным количеством 0 и суммой 0.00 (одна транзакция, один revision++).
+        """
+        if not keys:
+            raise OrderValidationError(
+                "Выберите хотя бы одну позицию из прайс-листа."
+            )
+
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            catalog_map = self._catalog_repository.get_map_by_keys(keys)
+            products = []
+            for category, sku in keys:
+                product = catalog_map.get((category, sku))
+                if product is None:
+                    raise OrderProductNotFoundError(
+                        f"Позиция «{sku}» не найдена в актуальном прайс-листе."
+                    )
+                products.append(product)
+
+            is_new = order_id is None
+            if is_new:
+                order = self._order_repository.create_order(
+                    user_id,
+                    status=OrderStatus.DRAFT,
+                )
+                start_sort = 0
+            else:
+                assert order_id is not None
+                order = self._lock_user_order(order_id, user_id)
+                if expected_revision is not None:
+                    self._assert_revision(order, expected_revision)
+                if order.status != OrderStatus.DRAFT:
+                    raise OrderInvalidStateError(
+                        "Добавлять позиции можно только в черновик заявки."
+                    )
+                start_sort = self._order_repository.get_next_sort_order(order.pk)
+
+            new_items = [
+                OrderItem(
+                    order=order,
+                    sort_order=start_sort + idx,
+                    category=product.category,
+                    sku=product.sku,
+                    name=product.name,
+                    unit=product.unit,
+                    qty_requested=ZERO_QTY,
+                    qty_fact=None,
+                    price=product.price.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP),
+                    line_total=ZERO_MONEY,
+                )
+                for idx, product in enumerate(products)
+            ]
+            self._order_repository.bulk_create_items(new_items)
+            if not is_new:
+                self._recalculate_draft_total_and_bump_revision(order)
+            return order, len(new_items)        
+
     def copy_order_to_draft(
         self,
         user_id: int,
         source_order_id: int,
-    ) -> Order:
+    ) -> OrderCopyResult:
         """
         Создает новый DRAFT на основе существующей заявки пользователя.
         Переносит category/sku/name/unit/qty_requested без старых qty_fact;
-        цены подтягивает из актуального прайса (с fallback на снимок исходной заявки).
+        цены и атрибуты берет из актуального прайса; отсутствующие позиции пропускает.
         """
         with transaction.atomic():
             self._require_order_access(user_id)
@@ -345,31 +430,35 @@ class OrderService:
                 raise OrderNotFoundError(f"Заявка #{source_order_id} не найдена.")
 
             source_items = self._order_repository.list_items(source_order.pk)
-            catalog_map = self._catalog_repository.get_map_by_keys(
+            exact_map, unique_sku_map = self._catalog_repository.get_lookup_for_copy(
                 [(item.category, item.sku) for item in source_items]
             )
 
             new_order = self._order_repository.create_order(
                 user_id,
                 status=OrderStatus.DRAFT,
+                draft_name=source_order.draft_name,
             )
             new_items: list[OrderItem] = []
-            for idx, src in enumerate(source_items):
-                product = catalog_map.get((src.category, src.sku))
-                name = product.name if product is not None else src.name
-                unit = product.unit if product is not None else src.unit
-                raw_price = product.price if product is not None else src.price
-                price = raw_price.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            skipped_items: list[str] = []
+            for src in source_items:
+                product = exact_map.get((src.category, src.sku)) or unique_sku_map.get(
+                    src.sku
+                )
+                if product is None:
+                    skipped_items.append(f"{src.name} ({src.sku})")
+                    continue
+                price = product.price.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
                 qty = src.qty_requested.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
                 line_total = _calc_line_total(qty, price)
                 new_items.append(
                     OrderItem(
                         order=new_order,
-                        sort_order=idx,
-                        category=src.category,
-                        sku=src.sku,
-                        name=name,
-                        unit=unit,
+                        sort_order=len(new_items),
+                        category=product.category,
+                        sku=product.sku,
+                        name=product.name,
+                        unit=product.unit,
                         qty_requested=qty,
                         qty_fact=None,
                         price=price,
@@ -383,7 +472,76 @@ class OrderService:
                 new_order,
                 update_fields=["total_amount"],
             )
-            return new_order
+            return OrderCopyResult(
+                order=new_order,
+                skipped_items=tuple(skipped_items),
+            )
+
+    def update_draft(
+        self,
+        user_id: int,
+        order_id: int,
+        *,
+        draft_name: str,
+        qty_by_line_id: Mapping[UUID, Decimal],
+        expected_revision: int,
+    ) -> tuple[Order, bool]:
+        """
+        Пакетно сохраняет название черновика и количества строк за одну транзакцию
+        и один revision++. При отсутствии фактических изменений revision не растет.
+        """
+        cleaned_name = draft_name.strip()
+        if len(cleaned_name) > MAX_DRAFT_NAME_LEN:
+            raise OrderValidationError(
+                f"Название черновика не может быть длиннее {MAX_DRAFT_NAME_LEN} символов."
+            )
+
+        normalized_qtys: dict[UUID, Decimal] = {}
+        for line_id, raw_qty in qty_by_line_id.items():
+            normalized_qtys[line_id] = _normalize_qty(
+                raw_qty,
+                allow_zero=True,
+                field_label="Количество",
+            )
+
+        with transaction.atomic():
+            self._require_order_access(user_id)
+            order = self._lock_user_order(order_id, user_id)
+            self._assert_revision(order, expected_revision)
+            if order.status != OrderStatus.DRAFT:
+                raise OrderInvalidStateError(
+                    "Редактировать можно только черновик заявки."
+                )
+
+            items = self._order_repository.list_items(order.pk)
+            items_by_line_id = {item.line_id: item for item in items}
+            changed_items: list[OrderItem] = []
+            for line_id, qty in normalized_qtys.items():
+                item = items_by_line_id.get(line_id)
+                if item is None:
+                    raise OrderItemNotFoundError("Строка заявки не найдена.")
+                if item.qty_requested != qty:
+                    item.qty_requested = qty
+                    item.line_total = _calc_line_total(qty, item.price)
+                    changed_items.append(item)
+
+            name_changed = cleaned_name != order.draft_name
+            if not changed_items and not name_changed:
+                return order, False
+
+            if changed_items:
+                self._order_repository.bulk_update_items_qty(
+                    changed_items,
+                    now=timezone.now(),
+                )
+            order.draft_name = cleaned_name
+            order.total_amount = _calc_order_total(items)
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["draft_name", "total_amount", "revision"],
+            )
+            return order, True
 
     def update_item_qty(
         self,
@@ -516,8 +674,11 @@ class OrderService:
         order_id: int,
         *,
         expected_revision: int,
-    ) -> Order:
-        """DRAFT -> SENT (строго клиент; замораживает строки без пересчета цен из каталога)."""
+    ) -> OrderSubmitResult:
+        """
+        DRAFT -> SENT (строго клиент; удаляет строки с qty_requested == 0
+        и замораживает оставшиеся строки без пересчета цен из каталога).
+        """
         with transaction.atomic():
             self._require_order_access(user_id)
             order = self._lock_user_order(order_id, user_id)
@@ -527,10 +688,13 @@ class OrderService:
                     "Оформить можно только заявку в статусе «Черновик»."
                 )
 
+            removed_zero_count = self._order_repository.delete_zero_qty_items(
+                order.pk
+            )
             items = self._order_repository.list_items(order.pk)
             if not items:
                 raise OrderEmptyError(
-                    "Невозможно оформить пустую заявку: добавьте хотя бы одну позицию."
+                    "Невозможно оформить заявку: укажите количество больше нуля хотя бы для одной позиции."
                 )
 
             now = timezone.now()
@@ -542,7 +706,10 @@ class OrderService:
                 order,
                 update_fields=["total_amount", "status", "submitted_at", "revision"],
             )
-            return order
+            return OrderSubmitResult(
+                order=order,
+                removed_zero_count=removed_zero_count,
+            )
 
     def apply_facts(
         self,

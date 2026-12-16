@@ -11,6 +11,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from core.models import TimeStampedModel
 
@@ -46,6 +47,12 @@ class Order(TimeStampedModel):
         db_index=True,
     )
     revision = models.PositiveIntegerField("Ревизия", default=1)
+    draft_name = models.CharField(
+        "Название черновика",
+        max_length=120,
+        blank=True,
+        default="",
+    )
     delivery_expected_at = models.DateTimeField(
         "Ожидаемые дата и время доставки",
         null=True,
@@ -104,6 +111,14 @@ class Order(TimeStampedModel):
             ),
         ]
 
+    @property
+    def draft_title(self) -> str:
+        base = f"«{self.draft_name}»" if self.draft_name else "Черновик"
+        if self.updated_at is None:
+            return base
+        local_dt = timezone.localtime(self.updated_at)
+        return f"{base} от {local_dt:%d.%m.%Y}"
+    
     def __str__(self) -> str:
         return f"Заявка #{self.pk} ({self.get_status_display()}, r{self.revision})"
 
@@ -169,8 +184,8 @@ class OrderItem(TimeStampedModel):
                 name="orders_item_order_line_id_uniq",
             ),
             models.CheckConstraint(
-                condition=Q(qty_requested__gt=0),
-                name="orders_item_qty_requested_gt_0",
+                condition=Q(qty_requested__gte=0),
+                name="orders_item_qty_requested_gte_0",
             ),
             models.CheckConstraint(
                 condition=Q(qty_fact__isnull=True) | Q(qty_fact__gte=0),

@@ -110,6 +110,7 @@ section {
 /* Кнопки */
 .btn {
     display: inline-block;
+    font-family: inherit;
     font-weight: 500;
     text-align: center;
     text-decoration: none;
@@ -153,6 +154,17 @@ section {
 
 .btn-link:hover {
     color: var(--color-text);
+}
+
+.btn-danger {
+    color: white;
+    background-color: var(--color-danger);
+    border-color: var(--color-danger);
+}
+
+.btn-danger:hover {
+    background-color: #bb2d3b;
+    border-color: #b02a37;
 }
 
 /* Прайс-лист: шапка и поиск */
@@ -348,6 +360,16 @@ section {
     color: #664d03;
     background-color: #fff3cd;
     border-color: #ffecb5;
+}
+
+.alert-info {
+    color: #055160;
+    background-color: #cff4fc;
+    border-color: #b6effb;
+}
+
+.django-messages:not(:has(.message)) {
+    display: none;
 }
 
 .django-messages {
@@ -570,6 +592,218 @@ header {
     border-top: 1px solid var(--color-border);
 }
 
+/* Заявки и черновики (Этап 8.1) */
+.inline-form {
+    display: inline-block;
+    margin: 0;
+}
+
+.order-draft-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-sm) var(--spacing-md);
+    padding: var(--spacing-md);
+    margin-bottom: var(--spacing-md);
+    background-color: var(--color-primary-soft);
+    border: 1px solid #cce0f5;
+    border-radius: var(--border-radius);
+}
+
+.order-draft-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.price-table th.col-order,
+.price-table td.col-order {
+    width: 6rem;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.order-select-checkbox {
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.price-order-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--spacing-md);
+}
+
+.table-wrap {
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+    overflow-x: auto;
+    background-color: var(--color-surface);
+    margin-bottom: var(--spacing-md);
+}
+
+.orders-table,
+.order-items-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.orders-table thead th,
+.order-items-table thead th {
+    padding: 0.65rem 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    color: white;
+    background-color: var(--color-primary);
+    white-space: nowrap;
+}
+
+.orders-table tbody td,
+.order-items-table tbody td,
+.order-items-table tfoot th,
+.order-items-table tfoot td {
+    padding: 0.6rem 0.85rem;
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: middle;
+}
+
+.orders-table tbody tr:last-child td,
+.order-items-table tbody tr:last-child td,
+.order-items-table tfoot tr:last-child th,
+.order-items-table tfoot tr:last-child td {
+    border-bottom: none;
+}
+
+.order-items-table tfoot th,
+.order-items-table tfoot td {
+    background-color: var(--color-row-alt);
+    border-top: 2px solid var(--color-border);
+    text-align: left;
+}
+
+.order-items-table tbody tr.row-qty-zero {
+    background-color: #fff9e6;
+}
+
+.row-actions,
+.order-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.order-actions {
+    margin-bottom: var(--spacing-lg);
+}
+
+.badge {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-primary);
+    background-color: var(--color-primary-soft);
+    border: 1px solid #cce0f5;
+    border-radius: 999px;
+}
+
+.order-name-hint {
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+}
+
+.order-summary {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.45rem var(--spacing-md);
+    margin-bottom: var(--spacing-lg);
+}
+
+.order-summary dt {
+    font-weight: 600;
+    color: var(--color-text-muted);
+}
+
+.draft-name-form {
+    margin-bottom: var(--spacing-md);
+}
+
+.draft-name-form label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-weight: 500;
+}
+
+.draft-name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.draft-name-row input[type="text"] {
+    flex: 1 1 260px;
+    max-width: 420px;
+    padding: 0.5rem 0.85rem;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+}
+
+.draft-name-row input[type="text"]:focus,
+.order-qty-input:focus {
+    outline: 2px solid rgba(0, 86, 179, 0.22);
+    border-color: var(--color-primary);
+}
+
+.order-qty-input {
+    width: 6.5rem;
+    padding: 0.4rem 0.55rem;
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--border-radius);
+}
+
+.draft-save-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-md);
+    margin-top: var(--spacing-md);
+}
+
+.draft-inline-status {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--color-primary);
+}
+
+.draft-inline-status.success {
+    color: var(--color-success);
+}
+
+.draft-inline-status.info {
+    color: var(--color-text-muted);
+}
+
 /* Подвал */
 footer {
     text-align: center;
@@ -593,7 +827,8 @@ footer {
         min-height: 280px;
     }
 
-    .account-summary {
+    .account-summary,
+    .order-summary {
         grid-template-columns: 1fr;
     }
 

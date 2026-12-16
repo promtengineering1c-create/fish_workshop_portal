@@ -104,7 +104,8 @@ def test_multiple_drafts_and_copy_to_new_draft_with_fresh_prices() -> None:
     assert len(service.list_user_orders(user.pk, status=OrderStatus.DRAFT)) == 2
 
     # Оформляем draft1 и применяем факт; затем обновляем прайс (p1 подорожал, p2 удален)
-    submitted = service.submit_order(user.pk, draft1.pk, expected_revision=draft1.revision)
+    submit_result = service.submit_order(user.pk, draft1.pk, expected_revision=draft1.revision)
+    submitted = submit_result.order
     items = list(submitted.items.order_by("sort_order"))
     service.apply_facts(
         OrderFactUpdateData(
@@ -123,20 +124,21 @@ def test_multiple_drafts_and_copy_to_new_draft_with_fresh_prices() -> None:
     p1.save(update_fields=["price"])
     p2.delete()
 
-    copied = service.copy_order_to_draft(user.pk, submitted.pk)
+    copy_result = service.copy_order_to_draft(user.pk, submitted.pk)
+    copied = copy_result.order
     copied_items = list(copied.items.order_by("sort_order"))
 
     assert copied.status == OrderStatus.DRAFT
     assert copied.pk not in {draft1.pk, draft2.pk}
-    assert len(copied_items) == 2
+    # Для p1 взята новая цена из каталога, удаленный p2 пропущен с уведомлением
+    assert len(copied_items) == 1
     assert copied_items[0].line_id != item1.line_id
-    # Для p1 взята новая цена из каталога, для удаленного p2 — fallback со снимка
     assert copied_items[0].price == Decimal("350.00")
     assert copied_items[0].qty_fact is None
     assert copied_items[0].qty_requested == Decimal("1.500")
-    assert copied_items[1].price == Decimal("520.00")
-    assert copied_items[1].qty_fact is None
-    assert copied.total_amount == Decimal("1565.00")
+    assert copied.total_amount == Decimal("525.00")
+    assert len(copy_result.skipped_items) == 1
+    assert "Кета" in copy_result.skipped_items[0]
 
 
 @pytest.mark.django_db
@@ -181,7 +183,7 @@ def test_access_enforcement_and_history_visible_after_revocation() -> None:
     draft, _ = service.add_item_from_catalog(
         user.pk, category=product.category, sku=product.sku, qty_requested=Decimal("1")
     )
-    submitted = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision)
+    submitted = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision).order
 
     # Отзыв допуска блокирует создание новых заявок, но не скрывает историю
     user.order_access_status = OrderAccessStatus.REJECTED
@@ -220,7 +222,7 @@ def test_full_lifecycle_and_price_freeze_on_submit() -> None:
     product.price = Decimal("999.99")
     product.save(update_fields=["price"])
 
-    order = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision)
+    order = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision).order
     assert order.status == OrderStatus.SENT
     assert order.submitted_at is not None
     assert order.total_amount == Decimal("500.00")  # 1.5 * 333.33 = 499.995 -> 500.00 (ROUND_HALF_UP)
@@ -295,7 +297,7 @@ def test_client_can_cancel_from_any_active_stage_before_received(
     draft, item = service.add_item_from_catalog(
         user.pk, category=product.category, sku=product.sku, qty_requested=Decimal("1")
     )
-    order = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision)
+    order = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision).order
     if target_status in {
         OrderStatus.NEEDS_CONFIRMATION,
         OrderStatus.IN_PROGRESS,
@@ -359,7 +361,7 @@ def test_cancel_draft_is_rejected_and_apply_facts_collects_all_errors() -> None:
             user_id=user.pk,
         )
 
-    order = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision)
+    order = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision).order
 
     # Несовпадение expected_order_id (защита загрузки чужого .xlsx в 8.3)
     with pytest.raises(OrderFactValidationError):
@@ -429,7 +431,7 @@ def test_order_admin_readonly_permissions_and_workflow_views(client) -> None:
     draft, item = service.add_item_from_catalog(
         buyer.pk, category=product.category, sku=product.sku, qty_requested=Decimal("2")
     )
-    order = service.submit_order(buyer.pk, draft.pk, expected_revision=draft.revision)
+    order = service.submit_order(buyer.pk, draft.pk, expected_revision=draft.revision).order
 
     staff = _create_user(
         "staff@example.com",
@@ -502,38 +504,58 @@ def test_web_order_flow_isolation_and_stale_session_draft_cleanup(client) -> Non
     # Аноним не видит колонку добавления в заявку
     anon_resp = client.get(reverse("web:index"))
     assert anon_resp.status_code == 200
-    assert 'name="qty_requested"' not in anon_resp.content.decode()
+    assert 'name="selected"' not in anon_resp.content.decode()
 
     client.force_login(buyer)
     auth_resp = client.get(reverse("web:index"))
     assert auth_resp.status_code == 200
-    assert 'name="qty_requested"' in auth_resp.content.decode()
+    assert 'name="selected"' in auth_resp.content.decode()
 
     # Добавление с витрины автоматически создает черновик и кладет его в сессию
     add_resp = client.post(
-        reverse("web:order_add_item"),
+        reverse("web:order_add_items"),
         {
-            "category": product.category,
-            "sku": product.sku,
-            "qty_requested": "1.5",
+            "selected": ["0_0"],
+            "cat_0_0": product.category,
+            "sku_0_0": product.sku,
             "next": "/#price",
         },
     )
     assert add_resp.status_code == 302
     order = Order.objects.get(user=buyer)
+    assert add_resp["Location"] == reverse("web:order_detail", args=[order.pk])
     assert client.session[ACTIVE_ORDER_DRAFT_SESSION_KEY] == order.pk
     item = order.items.get()
+    assert item.qty_requested == Decimal("0.000")
 
-    # Изменение количества с неверной ревизией не меняет заказ
-    qty_url = reverse("web:order_update_item_qty", args=[order.pk, item.line_id])
-    client.post(qty_url, {"revision": order.revision + 10, "qty_requested": "5"})
-    item.refresh_from_db()
-    assert item.qty_requested == Decimal("1.500")
-
-    # Изменение количества с актуальной ревизией
-    client.post(qty_url, {"revision": order.revision, "qty_requested": "2"})
+    # Сохранение черновика с неверной ревизией не меняет заказ
+    save_url = reverse("web:order_save_draft", args=[order.pk])
+    client.post(
+        save_url,
+        {
+            "revision": order.revision + 10,
+            "draft_name": "Не должно сохраниться",
+            f"qty_{item.line_id}": "5",
+        },
+    )
     order.refresh_from_db()
     item.refresh_from_db()
+    assert order.draft_name == ""
+    assert item.qty_requested == Decimal("0.000")
+
+    # Сохранение с актуальной ревизией обновляет название и количество (включая запятую)
+    client.post(
+        save_url,
+        {
+            "revision": order.revision,
+            "draft_name": "Заказ на пятницу",
+            f"qty_{item.line_id}": "2,0",
+        },
+    )
+
+    order.refresh_from_db()
+    item.refresh_from_db()
+    assert order.draft_name == "Заказ на пятницу"
     assert item.qty_requested == Decimal("2.000")
     assert order.total_amount == Decimal("1600.00")
 
@@ -563,3 +585,90 @@ def test_web_order_flow_isolation_and_stale_session_draft_cleanup(client) -> Non
     )
     with pytest.raises(OrderNotFoundError):
         get_order_service().get_user_order(other.pk, order.pk)
+
+@pytest.mark.django_db
+def test_batch_add_draft_save_and_zero_qty_cleanup_on_submit() -> None:
+    user = _create_user("batch@example.com")
+    p1 = _create_product(sku="B-1", name="Сельдь", price=Decimal("200.00"), sort_order=0)
+    p2 = _create_product(sku="B-2", name="Скумбрия", price=Decimal("400.00"), sort_order=1)
+    service = get_order_service()
+
+    draft, added_count = service.add_items_from_catalog(
+        user.pk,
+        [(p1.category, p1.sku), (p2.category, p2.sku)],
+    )
+    assert added_count == 2
+    items = list(draft.items.order_by("sort_order"))
+    assert [i.qty_requested for i in items] == [Decimal("0.000"), Decimal("0.000")]
+
+    # Оформление черновика из одних нулевых строк отклоняется без их удаления
+    with pytest.raises(OrderEmptyError):
+        service.submit_order(user.pk, draft.pk, expected_revision=draft.revision)
+    assert draft.items.count() == 2
+
+    # Повторное сохранение без изменений не инкрементирует ревизию
+    rev_before = draft.revision
+    draft, changed = service.update_draft(
+        user.pk,
+        draft.pk,
+        draft_name="",
+        qty_by_line_id={items[0].line_id: Decimal("0"), items[1].line_id: Decimal("0")},
+        expected_revision=rev_before,
+    )
+    assert changed is False
+    assert draft.revision == rev_before
+
+    # Задаем название и количество только для первой строки, вторую оставляем 0
+    draft, changed = service.update_draft(
+        user.pk,
+        draft.pk,
+        draft_name="Опт вторник",
+        qty_by_line_id={items[0].line_id: Decimal("1.5"), items[1].line_id: Decimal("0")},
+        expected_revision=draft.revision,
+    )
+    assert changed is True
+    assert draft.draft_name == "Опт вторник"
+    assert draft.revision == rev_before + 1
+    assert "Опт вторник" in draft.draft_title
+
+    # При оформлении нулевая строка удаляется автоматически
+    submit_result = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision)
+    assert submit_result.removed_zero_count == 1
+    assert submit_result.order.status == OrderStatus.SENT
+    assert submit_result.order.total_amount == Decimal("300.00")
+    assert submit_result.order.items.count() == 1
+
+
+@pytest.mark.django_db
+def test_copy_order_sku_fallback_only_when_unique() -> None:
+    user = _create_user("fallback@example.com")
+    p_unique = _create_product(category="Старая", sku="UNIQ-1", name="Минтай", price=Decimal("180.00"))
+    p_ambig = _create_product(category="Старая", sku="DUP-1", name="Треска", price=Decimal("250.00"))
+    service = get_order_service()
+
+    draft, _ = service.add_item_from_catalog(
+        user.pk, category=p_unique.category, sku=p_unique.sku, qty_requested=Decimal("2")
+    )
+    draft, _ = service.add_item_from_catalog(
+        user.pk, category=p_ambig.category, sku=p_ambig.sku, qty_requested=Decimal("1"), order_id=draft.pk
+    )
+    submitted = service.submit_order(user.pk, draft.pk, expected_revision=draft.revision).order
+
+    # p_unique сменил категорию и остался с уникальным sku -> найдется по fallback
+    p_unique.category = "Новая"
+    p_unique.price = Decimal("210.00")
+    p_unique.save(update_fields=["category", "price"])
+
+    # p_ambig переехал в две новые категории с одинаковым sku -> неоднозначный fallback пропускается
+    p_ambig.category = "Категория А"
+    p_ambig.save(update_fields=["category"])
+    _create_product(category="Категория Б", sku="DUP-1", name="Треска Б", price=Decimal("260.00"))
+
+    copy_result = service.copy_order_to_draft(user.pk, submitted.pk)
+    copied_items = list(copy_result.order.items.order_by("sort_order"))
+
+    assert len(copied_items) == 1
+    assert copied_items[0].sku == "UNIQ-1"
+    assert copied_items[0].category == "Новая"
+    assert copied_items[0].price == Decimal("210.00")
+    assert len(copy_result.skipped_items) == 1        

@@ -83,3 +83,33 @@ class CatalogRepository:
             for product in products
             if (product.category, product.sku) in key_set
         }
+
+    def get_lookup_for_copy(
+        self,
+        keys: Sequence[tuple[str, str]],
+    ) -> tuple[dict[tuple[str, str], Product], dict[str, Product]]:
+        """
+        Пакетная выборка позиций каталога для копирования заявки за один запрос:
+        возвращает (exact_map по (category, sku), unique_sku_map по sku,
+        встречающимся в актуальном каталоге ровно один раз).
+        """
+        key_set = set(keys)
+        if not key_set:
+            return {}, {}
+        skus = {sku for _, sku in key_set}
+        products = list(Product.objects.filter(sku__in=skus))
+
+        exact_map: dict[tuple[str, str], Product] = {}
+        by_sku: dict[str, list[Product]] = {}
+        for product in products:
+            pair = (product.category, product.sku)
+            if pair in key_set:
+                exact_map[pair] = product
+            by_sku.setdefault(product.sku, []).append(product)
+
+        unique_sku_map = {
+            sku: matched[0]
+            for sku, matched in by_sku.items()
+            if len(matched) == 1
+        }
+        return exact_map, unique_sku_map

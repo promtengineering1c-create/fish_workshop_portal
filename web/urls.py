@@ -54,8 +54,8 @@ urlpatterns = [
     ),
     path(
         "account/orders/items/add/",
-        views_orders.order_add_item_view,
-        name="order_add_item",
+        views_orders.order_add_items_view,
+        name="order_add_items",
     ),
     path(
         "account/orders/<int:order_id>/",
@@ -88,9 +88,9 @@ urlpatterns = [
         name="order_cancel",
     ),
     path(
-        "account/orders/<int:order_id>/items/<uuid:line_id>/qty/",
-        views_orders.order_update_item_qty_view,
-        name="order_update_item_qty",
+        "account/orders/<int:order_id>/save/",
+        views_orders.order_save_draft_view,
+        name="order_save_draft",
     ),
     path(
         "account/orders/<int:order_id>/items/<uuid:line_id>/duplicate/",

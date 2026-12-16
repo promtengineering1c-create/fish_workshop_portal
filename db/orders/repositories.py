@@ -128,10 +128,12 @@ class OrderRepository:
         user_id: int,
         *,
         status: OrderStatus = OrderStatus.DRAFT,
+        draft_name: str = "",
     ) -> Order:
         return Order.objects.create(
             user_id=user_id,
             status=status,
+            draft_name=draft_name,
         )
 
     def save_order(
@@ -236,6 +238,23 @@ class OrderRepository:
         item.line_total = line_total
         item.save(update_fields=["qty_requested", "line_total", "updated_at"])
 
+    def bulk_update_items_qty(
+        self,
+        items: Sequence[OrderItem],
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        if not items:
+            return
+        current_time = now if now is not None else timezone.now()
+        for item in items:
+            item.updated_at = current_time
+        OrderItem.objects.bulk_update(
+            items,
+            fields=["qty_requested", "line_total", "updated_at"],
+            batch_size=500,
+        )
+    
     def bulk_update_items_facts(
         self,
         items: Sequence[OrderItem],
@@ -255,3 +274,11 @@ class OrderRepository:
 
     def delete_item(self, item: OrderItem) -> None:
         item.delete()
+
+    def delete_zero_qty_items(self, order_id: int) -> int:
+        """Удаляет строки черновика с qty_requested == 0 и возвращает число удаленных строк."""
+        deleted, _ = OrderItem.objects.filter(
+            order_id=order_id,
+            qty_requested=Decimal("0"),
+        ).delete()
+        return deleted    

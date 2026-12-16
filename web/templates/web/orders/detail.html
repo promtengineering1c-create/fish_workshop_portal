@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% load l10n %}
+{% load l10n static %}
 
-{% block title %}Заявка #{{ order.pk }} — Уральская рыба{% endblock %}
+{% block title %}{% if order.status == OrderStatus.DRAFT %}{{ order.draft_title }}{% else %}Заявка #{{ order.pk }}{% endif %} — Уральская рыба{% endblock %}
 {% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block canonical %}{% endblock %}
 
@@ -9,9 +9,14 @@
 <section class="order-detail-section">
     <p><a href="{% url 'web:order_list' %}">&larr; К списку заявок</a></p>
 
-    <h1>Заявка #{{ order.pk }}</h1>
+    <h1>{% if order.status == OrderStatus.DRAFT %}{{ order.draft_title }}{% else %}Заявка #{{ order.pk }}{% endif %}</h1>
 
     <dl class="order-summary">
+        {% if order.status != OrderStatus.DRAFT and order.draft_name %}
+            <dt>Название</dt>
+            <dd>{{ order.draft_name }}</dd>
+        {% endif %}
+
         <dt>Статус</dt>
         <dd>{{ order.get_status_display }}</dd>
 
@@ -54,6 +59,44 @@
         </div>
     {% endif %}
 
+    {% if can_edit_draft and has_zero_qty_items %}
+        <div class="alert alert-warning" role="alert">
+            В черновике есть позиции с количеством 0 — при оформлении заявки они будут удалены автоматически.
+        </div>
+    {% endif %}
+
+    {% if can_edit_draft %}
+        <form
+            id="order-draft-save-form"
+            method="post"
+            action="{% url 'web:order_save_draft' order.pk %}"
+            class="draft-name-form"
+            data-preserve-scroll="true"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="revision" value="{{ order.revision }}">
+            <label for="id_draft_name">Название черновика</label>
+            <div class="draft-name-row">
+                <input
+                    id="id_draft_name"
+                    type="text"
+                    name="draft_name"
+                    value="{{ order.draft_name }}"
+                    maxlength="120"
+                    placeholder="Например: Заказ на пятницу"
+                >
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+                {% if messages %}
+                    {% for message in messages %}
+                        {% if "order_draft_inline" in message.tags %}
+                            <span class="draft-inline-status {{ message.tags }}" role="status">{{ message }}</span>
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+            </div>
+        </form>
+    {% endif %}
+    
     <div class="order-actions">
         {% if can_edit_draft %}
             {% if not is_active_draft %}
@@ -112,87 +155,105 @@
 
     <h2>Позиции заявки</h2>
     {% if items %}
-        <table class="order-items-table">
-            <thead>
-                <tr>
-                    <th>№</th>
-                    <th>Категория</th>
-                    <th>Артикул</th>
-                    <th>Наименование</th>
-                    <th>Ед.</th>
-                    <th>Запрошено</th>
-                    {% if order.status != OrderStatus.DRAFT %}
-                        <th>Факт</th>
-                    {% endif %}
-                    <th>Цена, ₽</th>
-                    <th>Сумма, ₽</th>
-                    {% if can_edit_draft %}
-                        <th>Действия</th>
-                    {% endif %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in items %}
+        <div class="table-wrap">
+            <table class="order-items-table">
+                <thead>
                     <tr>
-                        <td>{{ forloop.counter }}</td>
-                        <td>{{ item.category|default:"—" }}</td>
-                        <td>{{ item.sku }}</td>
-                        <td>{{ item.name }}</td>
-                        <td>{{ item.unit }}</td>
-                        <td>
-                            {% if can_edit_draft %}
-                                <form method="post" action="{% url 'web:order_update_item_qty' order.pk item.line_id %}" class="inline-qty-form">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="revision" value="{{ order.revision }}">
+                        <th>№</th>
+                        <th>Категория</th>
+                        <th>Артикул</th>
+                        <th>Наименование</th>
+                        <th>Ед.</th>
+                        <th>Запрошено</th>
+                        {% if order.status != OrderStatus.DRAFT %}
+                            <th>Факт</th>
+                        {% endif %}
+                        <th>Цена, ₽</th>
+                        <th>Сумма, ₽</th>
+                        {% if can_edit_draft %}
+                            <th>Действия</th>
+                        {% endif %}
+                        </tr>
+                </thead>
+                <tbody>
+                    {% for item in items %}
+                        <tr{% if can_edit_draft and item.qty_requested == 0 %} class="row-qty-zero"{% endif %}>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{{ item.category|default:"—" }}</td>
+                            <td>{{ item.sku }}</td>
+                            <td>{{ item.name }}</td>
+                            <td>{{ item.unit }}</td>
+                            <td>
+                                {% if can_edit_draft %}
                                     <input
                                         type="number"
-                                        name="qty_requested"
+                                        name="qty_{{ item.line_id }}"
+                                        form="order-draft-save-form"
                                         value="{{ item.qty_requested|unlocalize }}"
-                                        min="0.001"
+                                        min="0"
                                         step="0.001"
                                         inputmode="decimal"
                                         class="order-qty-input"
                                         aria-label="Количество для {{ item.name }}"
                                         required
                                     >
-                                    <button type="submit" class="btn btn-secondary">Сохранить</button>
-                                </form>
-                            {% else %}
-                                {{ item.qty_requested }}
-                            {% endif %}
-                        </td>
-                        {% if order.status != OrderStatus.DRAFT %}
-                            <td>{% if item.qty_fact is not None %}{{ item.qty_fact }}{% else %}—{% endif %}</td>
-                        {% endif %}
-                        <td>{{ item.price|floatformat:2 }}</td>
-                        <td>{{ item.line_total|floatformat:2 }}</td>
-                        {% if can_edit_draft %}
-                            <td>
-                                <form method="post" action="{% url 'web:order_duplicate_item' order.pk item.line_id %}" class="inline-form">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="revision" value="{{ order.revision }}">
-                                    <button type="submit" class="btn btn-secondary">Дублировать</button>
-                                </form>
-                                <form method="post" action="{% url 'web:order_remove_item' order.pk item.line_id %}" class="inline-form">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="revision" value="{{ order.revision }}">
-                                    <button type="submit" class="btn btn-link">Удалить</button>
-                                </form>
+                                {% else %}
+                                    {{ item.qty_requested }}
+                                {% endif %}
                             </td>
-                        {% endif %}
+                        {% if order.status != OrderStatus.DRAFT %}
+                                <td>{% if item.qty_fact is not None %}{{ item.qty_fact }}{% else %}—{% endif %}</td>
+                            {% endif %}
+                            <td>{{ item.price|floatformat:2 }}</td>
+                            <td>{{ item.line_total|floatformat:2 }}</td>
+                            {% if can_edit_draft %}
+                                <td>
+                                    <div class="row-actions">
+                                        <form method="post" action="{% url 'web:order_duplicate_item' order.pk item.line_id %}" class="inline-form" data-preserve-scroll="true">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="revision" value="{{ order.revision }}">
+                                            <button type="submit" class="btn btn-secondary">Дублировать</button>
+                                        </form>
+                                        <form method="post" action="{% url 'web:order_remove_item' order.pk item.line_id %}" class="inline-form" data-preserve-scroll="true">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="revision" value="{{ order.revision }}">
+                                            <button type="submit" class="btn btn-link">Удалить</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            {% endif %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th colspan="{% if order.status != OrderStatus.DRAFT %}8{% else %}7{% endif %}" scope="row">Итого</th>
+                        <td><strong>{{ order.total_amount|floatformat:2 }} ₽</strong></td>
+                        {% if can_edit_draft %}<td></td>{% endif %}
                     </tr>
-                {% endfor %}
-            </tbody>
-            <tfoot>
-                <tr>
-                    <th colspan="{% if order.status != OrderStatus.DRAFT %}8{% else %}7{% endif %}" scope="row">Итого</th>
-                    <td><strong>{{ order.total_amount|floatformat:2 }} ₽</strong></td>
-                    {% if can_edit_draft %}<td></td>{% endif %}
-                </tr>
-            </tfoot>
-        </table>
+                </tfoot>
+            </table>
+        </div>
+        {% if can_edit_draft %}
+            <div class="draft-save-bar">
+                <button type="submit" form="order-draft-save-form" class="btn btn-primary">Сохранить черновик</button>
+                {% if messages %}
+                    {% for message in messages %}
+                        {% if "order_draft_inline" in message.tags %}
+                            <span class="draft-inline-status {{ message.tags }}" role="status">{{ message }}</span>
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+            </div>
+        {% endif %}
     {% else %}
         <p>В заявке пока нет позиций.</p>
     {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_body %}
+    {% if can_edit_draft %}
+        <script src="{% static 'js/order_draft.js' %}" defer></script>
+    {% endif %}
 {% endblock %}

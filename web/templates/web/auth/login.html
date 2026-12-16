@@ -4,12 +4,6 @@
 {% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block canonical %}{% endblock %}
 
-{% block extra_head %}
-    {% if captcha_enabled %}
-        <script src="https://smartcaptcha.yandexcloud.net/captcha.js" defer></script>
-    {% endif %}
-{% endblock %}
-
 {% block content %}
 <section class="auth-section">
     <h1>Вход в личный кабинет</h1>
@@ -37,9 +31,13 @@
             {{ form.password.errors }}
         </div>
 
-        {% if captcha_enabled %}
-            <div id="captcha-container" class="smart-captcha" data-sitekey="{{ captcha_client_key }}"></div>
-        {% endif %}
+        <div class="form-field form-field-checkbox">
+            <label>
+                {{ form.remember_me }}
+                {{ form.remember_me.label }}
+            </label>
+            {{ form.remember_me.errors }}
+        </div>
 
         <button type="submit">Войти</button>
     </form>

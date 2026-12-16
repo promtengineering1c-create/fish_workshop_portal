@@ -10,7 +10,7 @@ from django.urls import reverse
 import pytest
 
 from core.exceptions import CaptchaProviderError
-from core.interfaces import ICaptchaProvider, IRateLimiter
+from core.interfaces import ICaptchaProvider, ILoginLockout, IRateLimiter
 from db.exchange.models import ExchangeOutboxEvent
 from db.tasks.models import BackgroundTask
 from db.users.models import OrderAccessStatus, User
@@ -47,6 +47,38 @@ class _StubCaptchaProvider(ICaptchaProvider):
         return self.valid
 
 
+class _StubLoginLockout(ILoginLockout):
+    def __init__(
+        self,
+        *,
+        max_failures: int = 5,
+        lockout_seconds: int = 900,
+    ) -> None:
+        self.max_failures = max_failures
+        self.lockout_seconds = lockout_seconds
+        self.failures: dict[str, int] = {}
+        self.blocked: dict[str, int] = {}
+        self.resets: list[str] = []
+
+    def get_retry_after(self, key: str) -> int:
+        return self.blocked.get(key, 0)
+
+    def record_failure(self, key: str) -> int:
+        count = self.failures.get(key, 0) + 1
+        if count >= self.max_failures:
+            self.failures.pop(key, None)
+            self.blocked[key] = self.lockout_seconds
+            return self.lockout_seconds
+        self.failures[key] = count
+        return 0
+
+    def reset(self, key: str) -> None:
+        self.resets.append(key)
+        self.failures.pop(key, None)
+        self.blocked.pop(key, None)
+
+
+
 @pytest.fixture(autouse=True)
 def _stub_external_guards(
     monkeypatch: pytest.MonkeyPatch,
@@ -58,6 +90,16 @@ def _stub_external_guards(
     monkeypatch.setattr(views_account, "get_rate_limiter", lambda: limiter)
     monkeypatch.setattr(views_auth, "get_captcha_provider", lambda: captcha)
     return limiter, captcha
+
+
+@pytest.fixture(autouse=True)
+def _stub_login_lockout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> _StubLoginLockout:
+    """Изолирует login_view от Redis-счетчика неудачных попыток входа."""
+    lockout = _StubLoginLockout()
+    monkeypatch.setattr(views_auth, "get_login_lockout", lambda: lockout)
+    return lockout
 
 
 def _extract_last_otp() -> str:
@@ -420,7 +462,7 @@ def test_rate_limit_returns_429_on_auth_and_account_endpoints(
 
 
 @pytest.mark.django_db
-def test_captcha_rejection_blocks_registration_and_login(
+def test_captcha_rejection_blocks_registration_but_not_login(
     client: Client,
     _stub_external_guards: tuple[_StubRateLimiter, _StubCaptchaProvider],
 ) -> None:
@@ -439,6 +481,7 @@ def test_captcha_rejection_blocks_registration_and_login(
     )
     assert reg_resp.status_code == 200
     assert User.objects.filter(email="nocaptcha@example.com").count() == 0
+    assert len(captcha.calls) == 1
 
     User.objects.create_user(
         email="valid@example.com",
@@ -454,8 +497,10 @@ def test_captcha_rejection_blocks_registration_and_login(
             "website": "",
         },
     )
-    assert login_resp.status_code == 200
-    assert "_auth_user_id" not in client.session
+    # Вход защищен Redis-блокировкой вместо SmartCaptcha и не вызывает провайдера капчи
+    assert login_resp.status_code == 302
+    assert "_auth_user_id" in client.session
+    assert len(captcha.calls) == 1
 
 @pytest.mark.django_db
 def test_captcha_provider_error_fails_closed_without_500(
@@ -476,4 +521,98 @@ def test_captcha_provider_error_fails_closed_without_500(
         },
     )
     assert resp.status_code == 200
-    assert User.objects.filter(email="captchaerr@example.com").count() == 0    
+    assert User.objects.filter(email="captchaerr@example.com").count() == 0
+
+
+@pytest.mark.django_db
+def test_login_lockout_triggers_429_and_resets_on_success(
+    client: Client,
+    _stub_login_lockout: _StubLoginLockout,
+) -> None:
+    _stub_login_lockout.max_failures = 3
+    User.objects.create_user(
+        email="locked@example.com",
+        password="StrongPass123!",
+        is_email_verified=True,
+    )
+    login_url = reverse("web:login")
+
+    # Попытки 1 и 2 с неверным паролем -> 200 с ошибкой формы
+    for _ in range(2):
+        resp = client.post(
+            login_url,
+            {"email": "locked@example.com", "password": "WrongPassword!", "website": ""},
+            HTTP_X_REAL_IP="203.0.113.20",
+        )
+        assert resp.status_code == 200
+        assert "_auth_user_id" not in client.session
+
+    # 3-я неудачная попытка достигает порога -> 429
+    resp_locked = client.post(
+        login_url,
+        {"email": "locked@example.com", "password": "WrongPassword!", "website": ""},
+        HTTP_X_REAL_IP="203.0.113.20",
+    )
+    assert resp_locked.status_code == 429
+    assert "_auth_user_id" not in client.session
+
+    # Во время активной блокировки даже верный пароль (и с другим регистром email) дает 429
+    resp_still_locked = client.post(
+        login_url,
+        {"email": "LOCKED@example.com", "password": "StrongPass123!", "website": ""},
+        HTTP_X_REAL_IP="203.0.113.20",
+    )
+    assert resp_still_locked.status_code == 429
+    assert "_auth_user_id" not in client.session
+
+    # Другой IP независим: после 1 ошибки успешный вход сбрасывает счетчик
+    resp_other_fail = client.post(
+        login_url,
+        {"email": "locked@example.com", "password": "WrongPassword!", "website": ""},
+        HTTP_X_REAL_IP="203.0.113.21",
+    )
+    assert resp_other_fail.status_code == 200
+
+    resp_other_ok = client.post(
+        login_url,
+        {"email": "locked@example.com", "password": "StrongPass123!", "website": ""},
+        HTTP_X_REAL_IP="203.0.113.21",
+    )
+    assert resp_other_ok.status_code == 302
+    assert "_auth_user_id" in client.session
+    assert len(_stub_login_lockout.resets) == 1
+    assert _stub_login_lockout.failures == {}
+
+
+@pytest.mark.django_db
+def test_login_remember_me_controls_session_expiry(client: Client) -> None:
+    User.objects.create_user(
+        email="remember@example.com",
+        password="StrongPass123!",
+        is_email_verified=True,
+    )
+    login_url = reverse("web:login")
+
+    # Без чекбокса remember_me сессия закрывается вместе с браузером
+    resp_short = client.post(
+        login_url,
+        {"email": "remember@example.com", "password": "StrongPass123!", "website": ""},
+    )
+    assert resp_short.status_code == 302
+    assert client.session.get_expire_at_browser_close() is True
+
+    client.post(reverse("web:logout"))
+
+    # С чекбоксом remember_me выставляется постоянная сессия
+    resp_long = client.post(
+        login_url,
+        {
+            "email": "remember@example.com",
+            "password": "StrongPass123!",
+            "remember_me": "on",
+            "website": "",
+        },
+    )
+    assert resp_long.status_code == 302
+    assert client.session.get_expire_at_browser_close() is False
+    assert client.session.get_expiry_age() > 0    

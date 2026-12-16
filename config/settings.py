@@ -95,6 +95,8 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_HSTS_SECONDS = 0
 SECURE_SSL_REDIRECT = False
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+SESSION_COOKIE_AGE = 1209600
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # На Этапе 1 держим Lax; пересмотр под cross-site iframe (SameSite=None) — только на Этапе 10 (MAX Mini App).
@@ -116,7 +118,7 @@ if not DEBUG:
  
 AUTH_USER_MODEL = "users.User"
 LOGIN_URL = "/auth/login/"
-LOGIN_REDIRECT_URL = "/account/"
+LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -179,6 +181,9 @@ REDIS_SOCKET_TIMEOUT = config.redis.socket_timeout
 SECURITY_API_TOKEN = config.security.api_token.get_secret_value()
 SECURITY_RATE_LIMIT_PER_MINUTE = config.security.rate_limit_per_minute
 SECURITY_AUTH_RATE_LIMIT_PER_MINUTE = config.security.auth_rate_limit_per_minute
+SECURITY_LOGIN_MAX_FAILED_ATTEMPTS = config.security.login_max_failed_attempts
+SECURITY_LOGIN_LOCKOUT_SECONDS = config.security.login_lockout_seconds
+SECURITY_LOGIN_ATTEMPT_WINDOW_SECONDS = config.security.login_attempt_window_seconds
 SECURITY_OTP_TTL_SECONDS = config.security.otp_ttl_seconds
 SECURITY_OTP_MAX_ATTEMPTS = config.security.otp_max_attempts
 SECURITY_OTP_RESEND_COOLDOWN_SECONDS = config.security.otp_resend_cooldown_seconds

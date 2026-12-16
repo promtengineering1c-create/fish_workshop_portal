@@ -11,6 +11,7 @@ from django.contrib.auth.models import Group
 from backoffice.registry import build_admin_site
 from db.catalog.models import Product
 from db.exchange.models import ExchangeInboundPacket, ExchangeOutboxEvent
+from db.orders.models import Order
 from db.tasks.models import BackgroundTask
 from db.users.models import User
 
@@ -121,6 +122,7 @@ def test_workshop_admin_site_registry_and_django_checks() -> None:
         Group,
         User,
         Product,
+        Order,
         BackgroundTask,
         ExchangeInboundPacket,
         ExchangeOutboxEvent,

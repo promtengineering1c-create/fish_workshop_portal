@@ -3,7 +3,6 @@
 """
 from __future__ import annotations
 
-from decimal import Decimal
 from typing import Any
 
 from django import forms
@@ -159,6 +158,11 @@ class LoginForm(HoneypotMixin, forms.Form):
             }
         ),
     )
+    remember_me = forms.BooleanField(
+        label="Запомнить меня",
+        required=False,
+        initial=False,
+    )
 
 
 class VerifyEmailOtpForm(forms.Form):
@@ -266,33 +270,9 @@ class OrderAccessRequestForm(forms.Form):
         return cleaned
 
 
-class OrderAddItemForm(forms.Form):
-    """Добавление позиции из витрины в выбранный или новый черновик (Этап 8.1)."""
+class OrderAddItemsForm(forms.Form):
+    """Заголовочные поля пакетного добавления позиций с витрины в черновик."""
 
-    category = forms.CharField(
-        required=False,
-        max_length=128,
-        widget=forms.HiddenInput(),
-    )
-    sku = forms.CharField(
-        max_length=64,
-        widget=forms.HiddenInput(),
-    )
-    qty_requested = forms.DecimalField(
-        label="Кол-во",
-        initial=Decimal("1"),
-        min_value=Decimal("0.001"),
-        max_digits=12,
-        decimal_places=3,
-        widget=forms.NumberInput(
-            attrs={
-                "step": "0.001",
-                "min": "0.001",
-                "inputmode": "decimal",
-                "class": "order-qty-input",
-            }
-        ),
-    )
     order_id = forms.IntegerField(
         required=False,
         min_value=1,
@@ -312,21 +292,22 @@ class OrderSelectDraftForm(forms.Form):
     next = forms.CharField(required=False, max_length=512, widget=forms.HiddenInput())
 
 
-class OrderUpdateItemQtyForm(forms.Form):
-    """Изменение количества в строке черновика с контролем ревизии."""
+class OrderSaveDraftForm(forms.Form):
+    """Пакетное сохранение названия черновика и ревизии (количества qty_<uuid> парсятся в view)."""
 
     revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
-    qty_requested = forms.DecimalField(
-        label="Количество",
-        min_value=Decimal("0.001"),
-        max_digits=12,
-        decimal_places=3,
-        widget=forms.NumberInput(
+    draft_name = forms.CharField(
+        label="Название черновика",
+        required=False,
+        max_length=120,
+        widget=forms.TextInput(
             attrs={
                 "step": "0.001",
                 "min": "0.001",
                 "inputmode": "decimal",
                 "class": "order-qty-input",
+                "placeholder": "Название черновика",
+                "maxlength": "120",
             }
         ),
     )

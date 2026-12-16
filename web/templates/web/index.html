@@ -15,7 +15,7 @@
         <span class="hero-legal">(ИП Зайцев К.В.) — цех рыбопереработки в Нижнем Тагиле</span>
     </h1>
     <p class="hero-subtitle">Солёная и копчёная рыба напрямую от производителя</p>
-    <p class="hero-address">Нижний Тагил, ул. Газетная, д. 95 (рядом с «Монеткой»)</p>
+    <p class="hero-address">Нижний Тагил, ул. Газетная, д. 95 (рядом с «Пятерочкой»)</p>
 </section>
 
 <section class="price-section" id="price">
@@ -67,7 +67,7 @@
                     <option value="">Новый черновик</option>
                     {% for draft in order_drafts %}
                         <option value="{{ draft.pk }}" {% if active_draft_id == draft.pk %}selected{% endif %}>
-                            Черновик #{{ draft.pk }} ({{ draft.total_amount|floatformat:2 }} ₽)
+                            {{ draft.draft_title }} ({{ draft.total_amount|floatformat:2 }} ₽)
                         </option>
                     {% endfor %}
                 </select>
@@ -75,8 +75,13 @@
             </form>
 
             <div class="order-draft-links">
+                {% if showcase.total_count > 0 %}
+                    <button type="submit" form="price-order-form" class="btn btn-primary">
+                        {% if active_draft_id %}Добавить в черновик{% else %}Создать черновик{% endif %}
+                    </button>
+                {% endif %}
                 {% if active_draft_id %}
-                    <a href="{% url 'web:order_detail' active_draft_id %}" class="btn btn-primary">Открыть черновик #{{ active_draft_id }}</a>
+                    <a href="{% url 'web:order_detail' active_draft_id %}" class="btn btn-secondary">Открыть черновик</a>
                 {% endif %}
                 <a href="{% url 'web:order_list' %}" class="btn btn-link">Все заявки</a>
             </div>

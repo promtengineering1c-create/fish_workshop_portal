@@ -76,10 +76,6 @@ def _build_dashboard_context(
         "account_user": user,
         "can_request_order_access": can_request,
         "order_access_form": order_access_form,
-        "can_create_order": (
-            user.is_email_verified
-            and user.order_access_status == OrderAccessStatus.APPROVED
-        ),
         "orders_total_count": len(orders),
         "orders_drafts_count": drafts_count,
         "orders_needs_confirmation_count": needs_confirmation_count,

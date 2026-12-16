@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import math
 from typing import Any
 
 from django.conf import settings
@@ -25,6 +27,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from config.container import (
     get_account_service,
     get_captcha_provider,
+    get_login_lockout,
     get_rate_limiter,
 )
 from core.exceptions import (
@@ -40,6 +43,7 @@ from core.exceptions import (
     PhoneRequiredForOrderAccessError,
     ResendCooldownError,
 )
+from db.users.models import UserManager
 from web.forms import (
     LoginForm,
     PasswordResetConfirmForm,
@@ -78,6 +82,17 @@ def _check_auth_rate_limit(request: HttpRequest, *, action: str) -> bool:
         limit=settings.SECURITY_AUTH_RATE_LIMIT_PER_MINUTE,
     )
 
+
+def _login_lockout_key(request: HttpRequest, email: str) -> str:
+    client_ip = get_client_ip(request) or "unknown"
+    normalized_email = UserManager.normalize_email(email)
+    raw = f"{client_ip}:{normalized_email}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _format_lockout_wait(seconds: int) -> str:
+    minutes = max(1, math.ceil(seconds / 60))
+    return f"{minutes} мин."
 
 def _verify_captcha(request: HttpRequest) -> bool:
     token = (request.POST.get("smart-token") or "").strip()
@@ -234,7 +249,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
         return render(
             request,
             "web/auth/login.html",
-            {"form": LoginForm(), "next": next_url or "", **_captcha_context()},
+            {"form": LoginForm(), "next": next_url or ""},
         )
 
     form = LoginForm(request.POST)
@@ -243,7 +258,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
         return render(
             request,
             "web/auth/login.html",
-            {"form": form, "next": next_url or "", **_captcha_context()},
+            {"form": form, "next": next_url or ""},
             status=429,
         )
 
@@ -253,21 +268,28 @@ def login_view(request: HttpRequest) -> HttpResponse:
             return render(
                 request,
                 "web/auth/login.html",
-                {"form": form, "next": next_url or "", **_captcha_context()},
+                {"form": form, "next": next_url or ""},
                 status=400,
             )
         return render(
             request,
             "web/auth/login.html",
-            {"form": form, "next": next_url or "", **_captcha_context()},
+            {"form": form, "next": next_url or ""},
         )
 
-    if not _verify_captcha(request):
-        form.add_error(None, "Проверка капчи не пройдена. Попробуйте еще раз.")
+    lockout = get_login_lockout()
+    lockout_key = _login_lockout_key(request, form.cleaned_data["email"])
+    retry_after = lockout.get_retry_after(lockout_key)
+    if retry_after > 0:
+        form.add_error(
+                None,
+            f"Слишком много неверных попыток входа. Повторите через {_format_lockout_wait(retry_after)}.",
+        )
         return render(
             request,
             "web/auth/login.html",
-            {"form": form, "next": next_url or "", **_captcha_context()},
+            {"form": form, "next": next_url or ""},
+            status=429,
         )
 
     try:
@@ -276,13 +298,26 @@ def login_view(request: HttpRequest) -> HttpResponse:
             password=form.cleaned_data["password"],
         )
     except InvalidCredentialsError as exc:
+        lockout_seconds = lockout.record_failure(lockout_key)
+        if lockout_seconds > 0:
+            form.add_error(
+                None,
+                f"Слишком много неверных попыток входа. Повторите через {_format_lockout_wait(lockout_seconds)}.",
+            )
+            return render(
+                request,
+                "web/auth/login.html",
+                {"form": form, "next": next_url or ""},
+                status=429,
+            )
         form.add_error(None, str(exc))
         return render(
             request,
             "web/auth/login.html",
-            {"form": form, "next": next_url or "", **_captcha_context()},
+            {"form": form, "next": next_url or ""},
         )
 
+    lockout.reset(lockout_key)
     if not user.is_email_verified:
         request.session[PENDING_VERIFY_SESSION_KEY] = user.pk
         messages.info(
@@ -292,6 +327,7 @@ def login_view(request: HttpRequest) -> HttpResponse:
         return redirect("web:verify_email")
     request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
     login(request, user, backend=_AUTH_BACKEND)
+    request.session.set_expiry(None if form.cleaned_data["remember_me"] else 0)
     return redirect(next_url or settings.LOGIN_REDIRECT_URL)
 
 

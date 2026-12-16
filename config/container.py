@@ -13,6 +13,7 @@ from cli.worker_runner import WorkerRunner
 from core.interfaces import (
     ICaptchaProvider,
     ICatalogXlsxParser,
+    ILoginLockout,
     IMailer,
     IRateLimiter,
     IStorage,
@@ -27,6 +28,7 @@ from integrations.captcha.stub import StubCaptchaProvider
 from integrations.captcha.yandex import YandexSmartCaptchaProvider
 from integrations.mailer.smtp_client import SmtpMailer
 from integrations.rate_limit.redis_limiter import RedisRateLimiter
+from integrations.rate_limit.redis_login_lockout import RedisLoginLockout
 from integrations.storage.local_fs import LocalFileSystemStorage
 from integrations.xlsx.openpyxl_parser import OpenpyxlCatalogParser
 from integrations.xlsx.openpyxl_renderer import OpenpyxlPriceRenderer
@@ -99,6 +101,17 @@ def get_rate_limiter() -> IRateLimiter:
         socket_timeout=settings.REDIS_SOCKET_TIMEOUT,
     )
 
+
+@lru_cache(maxsize=1)
+def get_login_lockout() -> ILoginLockout:
+    return RedisLoginLockout(
+        redis_url=settings.REDIS_URL,
+        max_failed_attempts=settings.SECURITY_LOGIN_MAX_FAILED_ATTEMPTS,
+        lockout_seconds=settings.SECURITY_LOGIN_LOCKOUT_SECONDS,
+        attempt_window_seconds=settings.SECURITY_LOGIN_ATTEMPT_WINDOW_SECONDS,
+        socket_connect_timeout=settings.REDIS_SOCKET_CONNECT_TIMEOUT,
+        socket_timeout=settings.REDIS_SOCKET_TIMEOUT,
+    )
 
 @lru_cache(maxsize=1)
 def get_captcha_provider() -> ICaptchaProvider:
