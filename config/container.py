@@ -15,6 +15,8 @@ from core.interfaces import (
     ICatalogXlsxParser,
     ILoginLockout,
     IMailer,
+    IOrderFactXlsxParser,
+    IOrderXlsxRenderer,
     IRateLimiter,
     IStorage,
     IXlsxRenderer,
@@ -30,6 +32,8 @@ from integrations.mailer.smtp_client import SmtpMailer
 from integrations.rate_limit.redis_limiter import RedisRateLimiter
 from integrations.rate_limit.redis_login_lockout import RedisLoginLockout
 from integrations.storage.local_fs import LocalFileSystemStorage
+from integrations.xlsx.openpyxl_order_parser import OpenpyxlOrderFactParser
+from integrations.xlsx.openpyxl_order_renderer import OpenpyxlOrderRenderer
 from integrations.xlsx.openpyxl_parser import OpenpyxlCatalogParser
 from integrations.xlsx.openpyxl_renderer import OpenpyxlPriceRenderer
 from services.account_service import AccountService
@@ -65,6 +69,20 @@ def get_catalog_xlsx_parser() -> ICatalogXlsxParser:
 def get_xlsx_renderer() -> IXlsxRenderer:
     _assert_openpyxl_security_invariant()
     return OpenpyxlPriceRenderer(template_path=settings.PRICE_TEMPLATE_PATH)
+
+
+@lru_cache(maxsize=1)
+def get_order_xlsx_renderer() -> IOrderXlsxRenderer:
+    _assert_openpyxl_security_invariant()
+    return OpenpyxlOrderRenderer(template_path=settings.ORDER_TEMPLATE_PATH)
+
+
+@lru_cache(maxsize=1)
+def get_order_fact_xlsx_parser() -> IOrderFactXlsxParser:
+    _assert_openpyxl_security_invariant()
+    return OpenpyxlOrderFactParser(
+        max_uncompressed_bytes=settings.CATALOG_XLSX_MAX_UNCOMPRESSED_BYTES,
+    )
 
 
 @lru_cache(maxsize=1)
@@ -172,6 +190,9 @@ def get_order_service() -> OrderService:
         order_repository=get_order_repository(),
         catalog_repository=get_catalog_repository(),
         user_repository=get_user_repository(),
+        xlsx_renderer=get_order_xlsx_renderer(),
+        fact_xlsx_parser=get_order_fact_xlsx_parser(),
+        max_upload_bytes=settings.CATALOG_XLSX_MAX_UPLOAD_BYTES,
     )
 
 

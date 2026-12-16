@@ -150,7 +150,7 @@
             </form>
         {% endif %}
 
-        {# TBD(stage 8.2): кнопка скачивания order_{id}_r{revision}.xlsx #}
+        <a href="{% url 'web:order_download_xlsx' order.pk %}" class="btn btn-secondary">Скачать заказ (.xlsx)</a>
     </div>
 
     <h2>Позиции заявки</h2>

@@ -9,11 +9,13 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+import io
+import logging
 from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -28,6 +30,7 @@ from core.exceptions import (
     OrderItemNotFoundError,
     OrderNotFoundError,
     OrderProductNotFoundError,
+    OrderRenderError,
     OrderRevisionConflictError,
     OrderValidationError,
 )
@@ -41,6 +44,13 @@ from web.forms import (
     OrderSelectDraftForm,
 )
 from web.views_account import ensure_verified_user
+
+logger = logging.getLogger(__name__)
+
+ACTIVE_ORDER_DRAFT_SESSION_KEY = "active_order_draft_id"
+_XLSX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
 
 ACTIVE_ORDER_DRAFT_SESSION_KEY = "active_order_draft_id"
 
@@ -134,6 +144,43 @@ def order_detail_view(request: HttpRequest, order_id: int) -> HttpResponse:
     }
     return render(request, "web/orders/detail.html", context)
 
+
+@never_cache
+@login_required
+@require_GET
+def order_download_xlsx_view(request: HttpRequest, order_id: int) -> HttpResponse:
+    unverified_redirect = ensure_verified_user(request)
+    if unverified_redirect is not None:
+        return unverified_redirect
+
+    try:
+        order, content = get_order_service().export_order_xlsx(
+            order_id,
+            user_id=request.user.pk,
+            prefill_fact_if_sent=False,
+        )
+    except OrderNotFoundError as exc:
+        raise Http404(str(exc)) from exc
+    except OrderRenderError:
+        logger.exception(
+            "Failed to render order #%d xlsx for user #%d",
+            order_id,
+            request.user.pk,
+        )
+        messages.error(
+            request,
+            "Не удалось сформировать файл заявки (.xlsx). Попробуйте позже.",
+        )
+        return redirect("web:order_detail", order_id=order_id)
+
+    response = FileResponse(
+        io.BytesIO(content),
+        as_attachment=True,
+        filename=f"order_{order.pk}_r{order.revision}.xlsx",
+        content_type=_XLSX_CONTENT_TYPE,
+    )
+    response["Cache-Control"] = "no-store"
+    return response
 
 @never_cache
 @login_required

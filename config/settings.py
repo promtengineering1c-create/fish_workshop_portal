@@ -170,6 +170,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STORAGE_CACHE_DIR = config.storage.cache_dir
 PUBLIC_BASE_URL = config.django.public_base_url
 PRICE_TEMPLATE_PATH = config.catalog.template_path
+ORDER_TEMPLATE_PATH = config.storage.order_template_path
 PRICE_XLSX_FILENAME = config.catalog.price_filename
 CATALOG_XLSX_MAX_UPLOAD_BYTES = config.catalog.max_upload_bytes
 CATALOG_XLSX_MAX_UNCOMPRESSED_BYTES = config.catalog.max_uncompressed_bytes

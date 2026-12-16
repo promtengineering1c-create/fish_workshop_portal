@@ -258,6 +258,14 @@ class OrderValidationError(OrderError):
     """Невалидные значения полей заявки (количество, цена, дата доставки)."""
 
 
+class OrderRenderError(OrderError):
+    """Ошибка генерации файла заявки .xlsx (шаблон, маркеры, сбой openpyxl)."""
+
+
+class OrderFactFileTooLargeError(OrderError):
+    """Превышение лимита размера файла факта по заявке (сжатого или распакованного)."""
+
+
 class OrderFactParseError(OrderError):
     """Ошибки формата .xlsx при обратной загрузке факта по заявке (Этап 8.3)."""
 

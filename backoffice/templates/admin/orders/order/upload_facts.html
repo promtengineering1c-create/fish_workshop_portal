@@ -1,0 +1,69 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:orders_order_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  {% if has_view_permission %}
+  &rsaquo; <a href="{% url 'admin:orders_order_change' order.pk %}">Заявка #{{ order.pk }}</a>
+  {% endif %}
+  &rsaquo; Загрузка факта из .xlsx
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>
+    Загрузите заполненный бланк <strong>.xlsx</strong>, скачанный из карточки
+    заявки <strong>#{{ order.pk }}</strong> (текущая ревизия: <strong>r{{ order.revision }}</strong>).
+    Максимальный размер файла: <strong>{{ max_upload_limit }}</strong>.
+  </p>
+  <p class="help">
+    Импортируются только <code>order_id</code>, <code>base_revision</code>,
+    ожидаемые дата/время доставки и значения колонок «Факт» и «Цена» по ключам строк.
+    Для отсутствующей позиции укажите <code>0</code> в колонке «Факт».
+  </p>
+
+  {% if row_errors %}
+  <div class="errornote">
+    <p>Файл не принят. Обнаружены ошибки (изменения в БД не внесены):</p>
+    <ul>
+      {% for row, message in row_errors %}
+      <li>{% if row %}Строка {{ row }}: {% endif %}{{ message }}</li>
+      {% endfor %}
+    </ul>
+    {% if remaining_errors %}
+    <p>И ещё {{ remaining_errors }} ошибок (полный список в логах сервера).</p>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <div class="errornote">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    <fieldset class="module aligned">
+      <div class="form-row{% if form.file.errors %} errors{% endif %}">
+        {{ form.file.errors }}
+        <div>
+          <label class="required" for="{{ form.file.id_for_label }}">{{ form.file.label }}:</label>
+          {{ form.file }}
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="submit-row">
+      <input type="submit" value="Загрузить факт и пересчитать" class="default">
+      {% if has_view_permission %}
+      <a href="{% url 'admin:orders_order_change' order.pk %}" class="closelink">Отмена</a>
+      {% else %}
+      <a href="{% url 'admin:orders_order_changelist' %}" class="closelink">Назад к списку</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

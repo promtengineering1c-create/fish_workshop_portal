@@ -10,6 +10,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
+import io
+from typing import BinaryIO
 from uuid import UUID
 
 from django.db import transaction
@@ -20,10 +22,14 @@ from core.dto import (
     OrderFactLineData,
     OrderFactSource,
     OrderFactUpdateData,
+    OrderXlsxDocument,
+    OrderXlsxLine,
 )
 from core.exceptions import (
     OrderAccessDeniedError,
     OrderEmptyError,
+    OrderFactFileTooLargeError,
+    OrderFactParseError,
     OrderFactValidationError,
     OrderInvalidStateError,
     OrderItemNotFoundError,
@@ -33,6 +39,7 @@ from core.exceptions import (
     OrderValidationError,
     RowError,
 )
+from core.interfaces import IOrderFactXlsxParser, IOrderXlsxRenderer
 from db.catalog.repositories import CatalogRepository
 from db.orders.models import Order, OrderItem, OrderStatus
 from db.orders.repositories import OrderRepository
@@ -162,10 +169,18 @@ class OrderService:
         order_repository: OrderRepository,
         catalog_repository: CatalogRepository,
         user_repository: UserRepository,
+        xlsx_renderer: IOrderXlsxRenderer | None = None,
+        fact_xlsx_parser: IOrderFactXlsxParser | None = None,
+        max_upload_bytes: int = 5 * 1024 * 1024,
     ) -> None:
+        if max_upload_bytes <= 0:
+            raise ValueError("max_upload_bytes должен быть положительным.")
         self._order_repository = order_repository
         self._catalog_repository = catalog_repository
         self._user_repository = user_repository
+        self._xlsx_renderer = xlsx_renderer
+        self._fact_xlsx_parser = fact_xlsx_parser
+        self._max_upload_bytes = max_upload_bytes
 
     def _require_order_access(self, user_id: int) -> None:
         user = self._user_repository.get_by_id(user_id)
@@ -258,6 +273,96 @@ class OrderService:
             raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
         return order
 
+    # ------------------------------------------------------------------
+    # Round-trip экспорт/импорт .xlsx (Этапы 8.2 и 8.3)
+    # ------------------------------------------------------------------
+
+    def export_order_xlsx(
+        self,
+        order_id: int,
+        *,
+        user_id: int | None = None,
+        prefill_fact_if_sent: bool = False,
+    ) -> tuple[Order, bytes]:
+        """
+        Рендерит бланк заявки .xlsx строго в памяти (без записи в /app/cache).
+        При переданном user_id проверяет владельца заявки.
+        """
+        if self._xlsx_renderer is None:
+            raise RuntimeError("xlsx_renderer не настроен в OrderService.")
+
+        order = self._order_repository.get_by_id(
+            order_id,
+            select_user=True,
+            prefetch_items=True,
+        )
+        if order is None or (user_id is not None and order.user_id != user_id):
+            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
+
+        items = tuple(
+            OrderXlsxLine(
+                line_id=item.line_id,
+                category=item.category,
+                sku=item.sku,
+                name=item.name,
+                unit=item.unit,
+                qty_requested=item.qty_requested,
+                qty_fact=item.qty_fact,
+                price=item.price,
+            )
+            for item in order.items.all()
+        )
+        document = OrderXlsxDocument(
+            order_id=order.pk,
+            base_revision=order.revision,
+            status_label=order.get_status_display(),
+            client_email=order.user.email,
+            client_phone=getattr(order.user, "phone", "") or "",
+            draft_name=order.draft_name,
+            submitted_at=order.submitted_at,
+            delivery_expected_at=order.delivery_expected_at,
+            items=items,
+            prefill_fact_from_requested=(
+                prefill_fact_if_sent and order.status == OrderStatus.SENT
+            ),
+        )
+        return order, self._xlsx_renderer.render(document)
+
+    def import_facts_from_xlsx(
+        self,
+        stream: BinaryIO,
+        *,
+        expected_order_id: int,
+        source: OrderFactSource = "admin",
+    ) -> Order:
+        """
+        Проверяет лимит размера и разбирает .xlsx строго до открытия transaction.atomic(),
+        затем применяет факт и цены через единый метод apply_facts().
+        """
+        if self._fact_xlsx_parser is None:
+            raise RuntimeError("fact_xlsx_parser не настроен в OrderService.")
+
+        if not stream.seekable():
+            raise OrderFactParseError(
+                [(None, "Поток файла .xlsx не поддерживает позиционирование (seek).")]
+            )
+
+        stream.seek(0, io.SEEK_END)
+        raw_size = stream.tell()
+        stream.seek(0)
+        if raw_size > self._max_upload_bytes:
+            raise OrderFactFileTooLargeError(
+                "Размер файла факта по заявке превышает допустимый лимит "
+                f"({self._max_upload_bytes} байт)."
+            )
+
+        parsed = self._fact_xlsx_parser.parse(stream)
+        return self.apply_facts(
+            parsed,
+            source=source,
+            expected_order_id=expected_order_id,
+        )
+    
     # ------------------------------------------------------------------
     # Работа с черновиками DRAFT (клиент)
     # ------------------------------------------------------------------

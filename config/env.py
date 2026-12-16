@@ -287,6 +287,9 @@ class StorageSettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="STORAGE_")
 
     cache_dir: Path = BASE_DIR / "cache"
+    order_template_path: Path = (
+        BASE_DIR / "assets" / "templates_xlsx" / "order_template.xlsx"
+    )
 
 
 class CatalogSettings(_BaseDomainSettings):
@@ -451,14 +454,18 @@ class AppConfig:
         resolved_storage = (
             storage if storage is not None else StorageSettings(_env_file=env_files)
         )
-        if (
-            storage is None
-            and base_dir != BASE_DIR
-            and "cache_dir" not in resolved_storage.model_fields_set
-        ):
-            resolved_storage = resolved_storage.model_copy(
-                update={"cache_dir": base_dir / "cache"}
-            )
+        if storage is None and base_dir != BASE_DIR:
+            storage_updates: dict[str, Path] = {}
+            if "cache_dir" not in resolved_storage.model_fields_set:
+                storage_updates["cache_dir"] = base_dir / "cache"
+            if "order_template_path" not in resolved_storage.model_fields_set:
+                storage_updates["order_template_path"] = (
+                    base_dir / "assets" / "templates_xlsx" / "order_template.xlsx"
+                )
+            if storage_updates:
+                resolved_storage = resolved_storage.model_copy(
+                    update=storage_updates
+                )
         object.__setattr__(self, "storage", resolved_storage)
         resolved_catalog = (
             catalog if catalog is not None else CatalogSettings(_env_file=env_files)

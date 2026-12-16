@@ -38,8 +38,17 @@
             </form>
         {% endif %}
 
-        {# TBD(stage 8.2): кнопка скачивания order_{id}_r{revision}.xlsx #}
-        {# TBD(stage 8.3): ссылка на загрузку факта и цен из .xlsx #}
+        {% if can_upload_facts %}
+            <a href="{% url 'admin:orders_order_upload_facts' original.pk %}" class="button">
+                Загрузить факт из .xlsx
+            </a>
+        {% endif %}
+
+        {% if can_download_xlsx %}
+            <a href="{% url 'admin:orders_order_download_xlsx' original.pk %}" class="button">
+                Скачать .xlsx
+            </a>
+        {% endif %}
 
         {% if not has_workflow_permission %}
             <span class="help">Недостаточно прав (orders.manage_order_workflow) для изменения статуса заявки.</span>

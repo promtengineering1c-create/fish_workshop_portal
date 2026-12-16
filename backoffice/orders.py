@@ -8,13 +8,18 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import io
 import logging
+from pathlib import Path
 from typing import Any
 
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
+from django.core.files.uploadedfile import UploadedFile
 from django.http import (
+    FileResponse,
     Http404,
     HttpRequest,
     HttpResponse,
@@ -27,9 +32,12 @@ from django.utils import timezone
 from backoffice.site import WorkshopAdminSite
 from core.dto import OrderFactLineData, OrderFactUpdateData
 from core.exceptions import (
+    OrderFactFileTooLargeError,
+    OrderFactParseError,
     OrderFactValidationError,
     OrderInvalidStateError,
     OrderNotFoundError,
+    OrderRenderError,
     OrderRevisionConflictError,
     RowError,
 )
@@ -39,6 +47,9 @@ from services.order_service import CANCELLABLE_STATUSES, FACTS_ALLOWED_STATUSES
 logger = logging.getLogger(__name__)
 
 _MAX_DISPLAY_ERRORS = 50
+_XLSX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
 _DATETIME_LOCAL_FORMAT = "%Y-%m-%dT%H:%M"
 _DELIVERY_INPUT_FORMATS = (
     _DATETIME_LOCAL_FORMAT,
@@ -49,6 +60,11 @@ _DELIVERY_INPUT_FORMATS = (
 
 def _format_row_error(row: int | None, message: str) -> str:
     return f"Строка {row}: {message}" if row is not None else message
+
+
+def _format_limit_mb(limit_bytes: int) -> str:
+    mb = limit_bytes / (1024 * 1024)
+    return f"{mb:g} МБ"
 
 
 def _actor_label(request: HttpRequest) -> str:
@@ -97,6 +113,35 @@ class OrderFactLineForm(forms.Form):
 
 
 OrderFactLineFormSet = forms.formset_factory(OrderFactLineForm, extra=0)
+
+
+class OrderFactUploadForm(forms.Form):
+    """Форма обратной загрузки факта и цен по заявке из .xlsx в Django Admin."""
+
+    file = forms.FileField(
+        label="Файл заявки с фактом и ценами (.xlsx)",
+        widget=forms.FileInput(
+            attrs={
+                "accept": ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            }
+        ),
+    )
+
+    def clean_file(self) -> UploadedFile:
+        uploaded: UploadedFile = self.cleaned_data["file"]
+
+        if Path(uploaded.name).suffix.lower() != ".xlsx":
+            raise forms.ValidationError(
+                "Допускаются только файлы с расширением .xlsx."
+            )
+
+        max_bytes: int = settings.CATALOG_XLSX_MAX_UPLOAD_BYTES
+        if uploaded.size is not None and uploaded.size > max_bytes:
+            raise forms.ValidationError(
+                f"Размер файла превышает допустимый лимит ({_format_limit_mb(max_bytes)})."
+            )
+
+        return uploaded
 
 
 class OrderItemInline(admin.TabularInline):
@@ -211,6 +256,9 @@ class OrderAdmin(admin.ModelAdmin):
             context.update(
                 {
                     "has_workflow_permission": can_manage,
+                    "can_download_xlsx": self.has_view_permission(request, obj),
+                    "can_upload_facts": can_manage
+                    and obj.status in FACTS_ALLOWED_STATUSES,
                     "can_set_facts": can_manage
                     and obj.status in FACTS_ALLOWED_STATUSES,
                     "can_mark_ready": can_manage
@@ -231,6 +279,16 @@ class OrderAdmin(admin.ModelAdmin):
 
     def get_urls(self) -> list[URLPattern]:
         custom_urls = [
+            path(
+                "<int:order_id>/download-xlsx/",
+                self.admin_site.admin_view(self.download_xlsx_view),
+                name="orders_order_download_xlsx",
+            ),
+            path(
+                "<int:order_id>/upload-facts/",
+                self.admin_site.admin_view(self.upload_facts_view),
+                name="orders_order_upload_facts",
+            ),
             path(
                 "<int:order_id>/set-facts/",
                 self.admin_site.admin_view(self.set_facts_view),
@@ -273,6 +331,140 @@ class OrderAdmin(admin.ModelAdmin):
         except OrderNotFoundError as exc:
             raise Http404(str(exc)) from exc
 
+    def download_xlsx_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+
+        order = self._get_order_or_404(order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
+
+        actor = _actor_label(request)
+        try:
+            exported_order, content = self.admin_site.order_service.export_order_xlsx(
+                order.pk,
+                prefill_fact_if_sent=True,
+            )
+        except OrderNotFoundError as exc:
+            raise Http404(str(exc)) from exc
+        except OrderRenderError as exc:
+            logger.exception(
+                "Admin download_xlsx failed for order #%d by %s",
+                order.pk,
+                actor,
+            )
+            messages.error(
+                request,
+                f"Не удалось сформировать файл заявки (.xlsx): {exc}",
+            )
+            return self._redirect_after_action(request, order.pk)
+
+        response = FileResponse(
+            io.BytesIO(content),
+            as_attachment=True,
+            filename=f"order_{exported_order.pk}_r{exported_order.revision}.xlsx",
+            content_type=_XLSX_CONTENT_TYPE,
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def upload_facts_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        if not self.has_workflow_permission(request):
+            raise PermissionDenied
+
+        order = self._get_order_or_404(order_id)
+        row_errors: tuple[RowError, ...] = ()
+        remaining_errors = 0
+        actor = _actor_label(request)
+
+        if request.method == "POST":
+            form = OrderFactUploadForm(request.POST, request.FILES)
+            if form.is_valid():
+                uploaded: UploadedFile = form.cleaned_data["file"]
+                try:
+                    updated = self.admin_site.order_service.import_facts_from_xlsx(
+                        uploaded.file,
+                        expected_order_id=order.pk,
+                        source="admin",
+                    )
+                except OrderNotFoundError as exc:
+                    raise Http404(str(exc)) from exc
+                except OrderFactFileTooLargeError as exc:
+                    logger.warning(
+                        "Admin upload_facts rejected (size) for order #%d by %s: %s",
+                        order.pk,
+                        actor,
+                        exc,
+                    )
+                    form.add_error("file", str(exc))
+                except (OrderRevisionConflictError, OrderInvalidStateError) as exc:
+                    logger.warning(
+                        "Admin upload_facts rejected for order #%d by %s: %s",
+                        order.pk,
+                        actor,
+                        exc,
+                    )
+                    messages.error(request, str(exc))
+                    return self._redirect_after_action(request, order.pk)
+                except (OrderFactParseError, OrderFactValidationError) as exc:
+                    logger.warning(
+                        "Admin upload_facts failed (%s, %d error(s)) for order #%d by %s: %s",
+                        type(exc).__name__,
+                        len(exc.errors),
+                        order.pk,
+                        actor,
+                        "; ".join(
+                            _format_row_error(row, msg) for row, msg in exc.errors
+                        ),
+                    )
+                    row_errors = exc.errors[:_MAX_DISPLAY_ERRORS]
+                    remaining_errors = max(
+                        0, len(exc.errors) - _MAX_DISPLAY_ERRORS
+                    )
+                else:
+                    logger.info(
+                        "Admin upload_facts succeeded for order #%d (r%d, total=%s) by %s",
+                        updated.pk,
+                        updated.revision,
+                        updated.total_amount,
+                        actor,
+                    )
+                    messages.success(
+                        request,
+                        f"Факт и цены по заявке #{updated.pk} загружены из .xlsx "
+                        f"(ревизия {updated.revision}, итого {updated.total_amount} ₽). "
+                        "Статус переведен в «Требует подтверждения».",
+                    )
+                    return self._redirect_after_action(request, updated.pk)
+        else:
+            if order.status not in FACTS_ALLOWED_STATUSES:
+                messages.warning(
+                    request,
+                    "Загрузка факта из .xlsx доступна только для заявок в статусе "
+                    "«Отправлена» или «Требует подтверждения».",
+                )
+                return self._redirect_after_action(request, order.pk)
+            form = OrderFactUploadForm()
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": f"Загрузка факта из .xlsx — Заявка #{order.pk} (r{order.revision})",
+            "opts": self.model._meta,
+            "order": order,
+            "form": form,
+            "row_errors": row_errors,
+            "remaining_errors": remaining_errors,
+            "max_upload_limit": _format_limit_mb(
+                settings.CATALOG_XLSX_MAX_UPLOAD_BYTES
+            ),
+            "has_view_permission": self.has_view_permission(request),
+        }
+        return render(
+            request,
+            "admin/orders/order/upload_facts.html",
+            context,
+        )
+    
     def set_facts_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
         if not self.has_workflow_permission(request):
             raise PermissionDenied

@@ -122,4 +122,36 @@ class OrderFactUpdateData:
     order_id: int
     base_revision: int
     delivery_expected_at: datetime | None
-    items: tuple[OrderFactLineData, ...]      
+    items: tuple[OrderFactLineData, ...]
+
+@dataclass(frozen=True, slots=True)
+class OrderXlsxLine:
+    """Строка B2C-заявки для рендеринга в round-trip бланк .xlsx (Этап 8.2)."""
+
+    line_id: UUID
+    category: str
+    sku: str
+    name: str
+    unit: str
+    qty_requested: Decimal
+    qty_fact: Decimal | None
+    price: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class OrderXlsxDocument:
+    """
+    Неизменяемый срез данных для генерации бланка B2C-заявки (.xlsx).
+    Изолирует рендерер от ORM-моделей Order / OrderItem (ADR-006).
+    """
+
+    order_id: int
+    base_revision: int
+    status_label: str
+    client_email: str
+    client_phone: str
+    draft_name: str
+    submitted_at: datetime | None
+    delivery_expected_at: datetime | None
+    items: tuple[OrderXlsxLine, ...]
+    prefill_fact_from_requested: bool = False          

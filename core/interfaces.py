@@ -9,7 +9,13 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import BinaryIO
 
-from core.dto import CatalogItem, EmailMessageData, PriceDocument
+from core.dto import (
+    CatalogItem,
+    EmailMessageData,
+    OrderFactUpdateData,
+    OrderXlsxDocument,
+    PriceDocument,
+)
 
 
 class IStorage(ABC):
@@ -55,6 +61,28 @@ class IXlsxRenderer(ABC):
     @abstractmethod
     def render(self, document: PriceDocument) -> bytes:
         """Рендерит PriceDocument в готовый бинарный .xlsx-файл."""
+
+
+class IOrderXlsxRenderer(ABC):
+    """
+    Интерфейс адаптера генерации round-trip .xlsx бланка B2C-заявки из OrderXlsxDocument.
+    Изолирует прикладные сервисы от openpyxl и структуры order_template.xlsx (ADR-006).
+    """
+
+    @abstractmethod
+    def render(self, document: OrderXlsxDocument) -> bytes:
+        """Рендерит OrderXlsxDocument в готовый бинарный .xlsx-файл в памяти."""
+
+
+class IOrderFactXlsxParser(ABC):
+    """
+    Интерфейс адаптера обратной загрузки факта, цен и доставки по B2C-заявке из .xlsx.
+    Изолирует прикладные сервисы от openpyxl и формат-специфичных проверок (ADR-006).
+    """
+
+    @abstractmethod
+    def parse(self, stream: BinaryIO) -> OrderFactUpdateData:
+        """Разбирает seekable-поток .xlsx в OrderFactUpdateData (строго по line_id)."""
 
 
 class IRateLimiter(ABC):

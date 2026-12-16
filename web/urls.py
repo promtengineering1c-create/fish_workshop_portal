@@ -63,6 +63,11 @@ urlpatterns = [
         name="order_detail",
     ),
     path(
+        "account/orders/<int:order_id>/download/",
+        views_orders.order_download_xlsx_view,
+        name="order_download_xlsx",
+    ),
+    path(
         "account/orders/<int:order_id>/copy/",
         views_orders.order_copy_view,
         name="order_copy",
