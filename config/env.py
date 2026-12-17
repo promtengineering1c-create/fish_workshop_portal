@@ -5,7 +5,6 @@
 from email.utils import parseaddr
 from functools import lru_cache
 import json
-import logging
 import os
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -20,8 +19,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-
-logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _ALLOWED_ENV_CHARS = frozenset(
@@ -343,9 +340,7 @@ class SmtpSettings(_BaseDomainSettings):
         seen: set[str] = set()
         result: list[str] = []
         for raw in raw_items:
-            logger.warning("before _validate_plain_email: raw=%r", raw)
             addr = _validate_plain_email(raw, env_var="SMTP_ORDERS_NOTIFY_EMAILS")
-            logger.warning("after _validate_plain_email: addr=%r", addr)
             key = addr.casefold()
             if key not in seen:
                 seen.add(key)
