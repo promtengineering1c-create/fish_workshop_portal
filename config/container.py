@@ -10,6 +10,7 @@ import openpyxl.xml
 
 from cli.handlers import build_task_handlers
 from cli.worker_runner import WorkerRunner
+from core.dto import OrderNotificationConfig
 from core.interfaces import (
     ICaptchaProvider,
     ICatalogXlsxParser,
@@ -52,6 +53,21 @@ def _assert_openpyxl_security_invariant() -> None:
             f"(DEFUSEDXML={openpyxl.xml.DEFUSEDXML}, LXML={openpyxl.xml.LXML})."
         )
 
+
+def _read_order_notification_config() -> OrderNotificationConfig:
+    return OrderNotificationConfig(
+        orders_notify_emails=tuple(settings.SMTP_ORDERS_NOTIFY_EMAILS),
+        confirmed_email_attach_xlsx=bool(
+            settings.SMTP_ORDERS_CONFIRMED_EMAIL_ATTACH_XLSX
+        ),
+        notify_client_on_needs_confirmation=bool(
+            settings.SMTP_ORDERS_NOTIFY_CLIENT_ON_NEEDS_CONFIRMATION
+        ),
+        notify_client_on_confirmed=bool(
+            settings.SMTP_ORDERS_NOTIFY_CLIENT_ON_CONFIRMED
+        ),
+        notify_client_on_ready=bool(settings.SMTP_ORDERS_NOTIFY_CLIENT_ON_READY),
+    )
 
 @lru_cache(maxsize=1)
 def get_storage() -> IStorage:
@@ -193,6 +209,8 @@ def get_order_service() -> OrderService:
         xlsx_renderer=get_order_xlsx_renderer(),
         fact_xlsx_parser=get_order_fact_xlsx_parser(),
         max_upload_bytes=settings.CATALOG_XLSX_MAX_UPLOAD_BYTES,
+        task_repository=get_task_repository(),
+        notification_config_provider=_read_order_notification_config,
     )
 
 
@@ -225,7 +243,12 @@ def get_worker_runner() -> WorkerRunner:
     """Возвращает новый экземпляр раннера со свежим threading.Event (не кэшируется)."""
     return WorkerRunner(
         repository=get_task_repository(),
-        handlers=build_task_handlers(mailer=get_mailer()),
+        handlers=build_task_handlers(
+            mailer=get_mailer(),
+            order_service=get_order_service(),
+            public_base_url=settings.PUBLIC_BASE_URL,
+            order_notification_config_provider=_read_order_notification_config,
+        ),
         poll_interval=settings.WORKER_POLL_INTERVAL,
         lease_timeout_seconds=settings.WORKER_LEASE_TIMEOUT_SECONDS,
         backoff_base_seconds=settings.WORKER_BACKOFF_BASE_SECONDS,

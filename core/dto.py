@@ -88,6 +88,33 @@ class EmailMessageData:
     body_text: str
     body_html: str | None = None
     attachments: tuple[EmailAttachment, ...] = ()
+    extra_to_emails: tuple[str, ...] = ()
+
+    @property
+    def all_recipients(self) -> tuple[str, ...]:
+        """Возвращает всех получателей без case-insensitive дублей с сохранением порядка."""
+        seen: set[str] = set()
+        result: list[str] = []
+        for raw in (self.to_email, *self.extra_to_emails):
+            cleaned = raw.strip()
+            if not cleaned:
+                continue
+            key = cleaned.casefold()
+            if key not in seen:
+                seen.add(key)
+                result.append(cleaned)
+        return tuple(result)
+
+
+@dataclass(frozen=True, slots=True)
+class OrderNotificationConfig:
+    """Актуальные настройки Email-уведомлений по B2C-заявкам (ADR-008)."""
+
+    orders_notify_emails: tuple[str, ...] = ()
+    confirmed_email_attach_xlsx: bool = False
+    notify_client_on_needs_confirmation: bool = True
+    notify_client_on_confirmed: bool = False
+    notify_client_on_ready: bool = True
 
 
 @dataclass(frozen=True, slots=True)

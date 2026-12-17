@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import smtplib
 from typing import Any
 
@@ -220,9 +221,11 @@ class _FakeSmtpServer:
         *,
         error_on_login: Exception | None = None,
         error_on_send: Exception | None = None,
+        partial_refusals: dict[str, tuple[int, bytes]] | None = None,
     ) -> None:
         self.error_on_login = error_on_login
         self.error_on_send = error_on_send
+        self.partial_refusals = partial_refusals
         self.init_kwargs: dict[str, Any] = {}
         self.ehlo_count = 0
         self.starttls_called = False
@@ -251,10 +254,13 @@ class _FakeSmtpServer:
         if self.error_on_login is not None:
             raise self.error_on_login
 
-    def send_message(self, msg: Any, *, from_addr: str, to_addrs: list[str]) -> None:
+    def send_message(
+        self, msg: Any, *, from_addr: str, to_addrs: list[str]
+    ) -> dict[str, tuple[int, bytes]] | None:
         self.sent.append((msg, from_addr, list(to_addrs)))
         if self.error_on_send is not None:
             raise self.error_on_send
+        return self.partial_refusals    
 
 
 def test_smtp_mailer_validates_init_arguments() -> None:
@@ -398,6 +404,70 @@ def test_smtp_mailer_classifies_delivery_errors(
 
     with pytest.raises(expected_exc):
         mailer.send(msg_data)
+
+
+def test_smtp_mailer_multiple_recipients_single_message_id() -> None:
+    server = _FakeSmtpServer()
+    mailer = SmtpMailer(
+        host="smtp.uralsfish.ru",
+        port=465,
+        default_from="noreply@uralsfish.ru",
+        use_ssl=True,
+        smtp_ssl_cls=server,
+    )
+    msg_data = EmailMessageData(
+        task_id=77,
+        to_email=" first@uralsfish.ru ",
+        extra_to_emails=("FIRST@uralsfish.ru", "second@uralsfish.ru"),
+        subject="Новая заявка",
+        body_text="Тело письма",
+    )
+
+    mailer.send(msg_data)
+
+    assert len(server.sent) == 1
+    mime, from_addr, to_addrs = server.sent[0]
+    assert from_addr == "noreply@uralsfish.ru"
+    assert to_addrs == ["first@uralsfish.ru", "second@uralsfish.ru"]
+    assert mime["To"] == "first@uralsfish.ru, second@uralsfish.ru"
+    assert mime["Message-ID"] == "<task-77@uralsfish.ru>"
+
+    with pytest.raises(ValueError, match="extra_to_emails"):
+        mailer.build_message(
+            EmailMessageData(
+                task_id=78,
+                to_email="first@uralsfish.ru",
+                extra_to_emails=("   ",),
+                subject="S",
+                body_text="B",
+            )
+        )
+
+
+def test_smtp_mailer_logs_warning_on_partial_refusal_without_raising(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = _FakeSmtpServer(partial_refusals={"bad@uralsfish.ru": (550, b"user unknown")})
+    mailer = SmtpMailer(
+        host="smtp.uralsfish.ru",
+        port=465,
+        default_from="noreply@uralsfish.ru",
+        use_ssl=True,
+        smtp_ssl_cls=server,
+    )
+    msg_data = EmailMessageData(
+        task_id=88,
+        to_email="ok@uralsfish.ru",
+        extra_to_emails=("bad@uralsfish.ru",),
+        subject="Заявка",
+        body_text="Тело",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="integrations.mailer.smtp_client"):
+        mailer.send(msg_data)
+
+    assert len(server.sent) == 1
+    assert "bad@uralsfish.ru" in caplog.text
 
 
 # ---------------------------------------------------------------------------

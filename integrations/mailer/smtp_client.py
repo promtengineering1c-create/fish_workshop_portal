@@ -86,10 +86,15 @@ class SmtpMailer(IMailer):
             raise ValueError("message.task_id must be a positive integer")
         if not message.to_email or not message.to_email.strip():
             raise ValueError("message.to_email must be a non-empty string")
+        if any(not addr or not addr.strip() for addr in message.extra_to_emails):
+            raise ValueError(
+                "message.extra_to_emails must contain only non-empty strings"
+            )
+        recipients = message.all_recipients    
 
         mime = EmailMessage()
         mime["From"] = self._default_from
-        mime["To"] = message.to_email.strip()
+        mime["To"] = ", ".join(recipients)
         mime["Subject"] = message.subject
         mime["Date"] = formatdate(localtime=False)
         mime["Message-ID"] = f"<task-{message.task_id}@{self._domain}>"
@@ -109,7 +114,7 @@ class SmtpMailer(IMailer):
 
     def send(self, message: EmailMessageData) -> None:
         mime = self.build_message(message)
-        to_addr = message.to_email.strip()
+        to_addrs = list(message.all_recipients)
         ssl_context = (
             ssl.create_default_context() if (self._use_ssl or self._use_tls) else None
         )
@@ -136,11 +141,17 @@ class SmtpMailer(IMailer):
                     server.ehlo()
                 if self._user:
                     server.login(self._user, self._password)
-                server.send_message(
+                senderrs = server.send_message(
                     mime,
                     from_addr=self._from_addr,
-                    to_addrs=[to_addr],
+                    to_addrs=to_addrs,
                 )
+                if senderrs:
+                    logger.warning(
+                        "SMTP partially refused recipients for task_id=%s: %s",
+                        message.task_id,
+                        senderrs,
+                    )
         except smtplib.SMTPAuthenticationError as exc:
             # 535 считаем временной ошибкой: даёт окно backoff на исправление ротированных кредов
             logger.error("SMTP authentication failed for task_id=%s: %s", message.task_id, exc)

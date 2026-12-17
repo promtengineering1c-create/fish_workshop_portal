@@ -238,6 +238,38 @@ class CaptchaSettings(_BaseDomainSettings):
         return self
 
 
+def _validate_plain_email(value: Any, *, env_var: str) -> str:
+    """Проверяет чистый addr-spec без display-name, управляющих символов и домена без точки."""
+    if not isinstance(value, str):
+        raise ValueError(f"{env_var} entries must be strings")
+    if "\r" in value or "\n" in value:
+        raise ValueError(f"{env_var} contains forbidden control characters")
+    cleaned = value.strip()
+    if not cleaned or any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        raise ValueError(f"{env_var} contains an invalid email address: {value!r}")
+    name, addr = parseaddr(cleaned)
+    if name or addr != cleaned:
+        raise ValueError(
+            f"{env_var} must contain plain email addresses without display names: {value!r}"
+        )
+    local, sep, domain = addr.partition("@")
+    if (
+        not sep
+        or not local
+        or not domain
+        or "@" in domain
+        or local.startswith(".")
+        or local.endswith(".")
+        or ".." in local
+        or "." not in domain
+        or domain.startswith(".")
+        or domain.endswith(".")
+        or ".." in domain
+    ):
+        raise ValueError(f"{env_var} contains an invalid email address: {value!r}")
+    return cleaned
+
+
 class SmtpSettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="SMTP_")
 
@@ -249,6 +281,11 @@ class SmtpSettings(_BaseDomainSettings):
     use_ssl: bool = True
     default_from: NonEmptyStr
     timeout: Annotated[float, Field(gt=0, le=15.0)] = 10.0
+    orders_notify_emails: Annotated[tuple[str, ...], NoDecode] = ()
+    orders_confirmed_email_attach_xlsx: bool = False
+    orders_notify_client_on_needs_confirmation: bool = True
+    orders_notify_client_on_confirmed: bool = False
+    orders_notify_client_on_ready: bool = True
 
     @field_validator("default_from")
     @classmethod
@@ -265,6 +302,51 @@ class SmtpSettings(_BaseDomainSettings):
             )
         return value
 
+    @field_validator("orders_notify_emails", mode="before")
+    @classmethod
+    def parse_orders_notify_emails(cls, value: Any) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        raw_items: list[Any]
+        if isinstance(value, str):
+            if "\r" in value or "\n" in value:
+                raise ValueError(
+                    "SMTP_ORDERS_NOTIFY_EMAILS contains forbidden control characters"
+                )
+            stripped = value.strip()
+            if not stripped:
+                return ()
+            if stripped.startswith("["):
+                try:
+                    parsed = json.loads(stripped)
+                except json.JSONDecodeError:
+                    raise ValueError(
+                        "SMTP_ORDERS_NOTIFY_EMAILS must be a valid JSON array or CSV list"
+                    ) from None
+                if not isinstance(parsed, list):
+                    raise ValueError(
+                        "SMTP_ORDERS_NOTIFY_EMAILS JSON value must be an array"
+                    )
+                raw_items = parsed
+            else:
+                raw_items = [item for item in stripped.split(",") if item.strip()]
+        elif isinstance(value, (list, tuple)):
+            raw_items = list(value)
+        else:
+            raise ValueError(
+                "SMTP_ORDERS_NOTIFY_EMAILS must be a CSV string, JSON array, or sequence"
+            )
+
+        seen: set[str] = set()
+        result: list[str] = []
+        for raw in raw_items:
+            addr = _validate_plain_email(raw, env_var="SMTP_ORDERS_NOTIFY_EMAILS")
+            key = addr.casefold()
+            if key not in seen:
+                seen.add(key)
+                result.append(addr)
+        return tuple(result)
+    
     @model_validator(mode="after")
     def validate_encryption(self) -> "SmtpSettings":
         if self.use_tls and self.use_ssl:

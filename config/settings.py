@@ -204,6 +204,17 @@ SMTP_USE_TLS = config.smtp.use_tls
 SMTP_USE_SSL = config.smtp.use_ssl
 SMTP_DEFAULT_FROM = config.smtp.default_from
 SMTP_TIMEOUT = config.smtp.timeout
+SMTP_ORDERS_NOTIFY_EMAILS = config.smtp.orders_notify_emails
+SMTP_ORDERS_CONFIRMED_EMAIL_ATTACH_XLSX = (
+    config.smtp.orders_confirmed_email_attach_xlsx
+)
+SMTP_ORDERS_NOTIFY_CLIENT_ON_NEEDS_CONFIRMATION = (
+    config.smtp.orders_notify_client_on_needs_confirmation
+)
+SMTP_ORDERS_NOTIFY_CLIENT_ON_CONFIRMED = (
+    config.smtp.orders_notify_client_on_confirmed
+)
+SMTP_ORDERS_NOTIFY_CLIENT_ON_READY = config.smtp.orders_notify_client_on_ready
 WORKER_POLL_INTERVAL = config.worker.poll_interval
 WORKER_LEASE_TIMEOUT_SECONDS = config.worker.lease_timeout_seconds
 WORKER_MAX_ATTEMPTS = config.worker.max_attempts

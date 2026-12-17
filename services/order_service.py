@@ -6,12 +6,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 import io
-from typing import BinaryIO
+from typing import Any, BinaryIO, Literal
 from uuid import UUID
 
 from django.db import transaction
@@ -22,6 +22,7 @@ from core.dto import (
     OrderFactLineData,
     OrderFactSource,
     OrderFactUpdateData,
+    OrderNotificationConfig,
     OrderXlsxDocument,
     OrderXlsxLine,
 )
@@ -43,6 +44,7 @@ from core.interfaces import IOrderFactXlsxParser, IOrderXlsxRenderer
 from db.catalog.repositories import CatalogRepository
 from db.orders.models import Order, OrderItem, OrderStatus
 from db.orders.repositories import OrderRepository
+from db.tasks.repositories import TaskRepository
 from db.users.models import OrderAccessStatus
 from db.users.repositories import UserRepository
 
@@ -57,6 +59,8 @@ MAX_AMOUNT = Decimal("999999999999.99")
 MAX_QTY_DECIMALS = 3
 MAX_PRICE_DECIMALS = 2
 MAX_DRAFT_NAME_LEN = 120
+_SEND_ORDER_EMAIL_TASK_TYPE = "send_order_email"
+_SEND_ORDER_EMAIL_SCHEMA_VERSION = 1
 
 FACTS_ALLOWED_STATUSES: frozenset[OrderStatus] = frozenset(
     {
@@ -172,6 +176,9 @@ class OrderService:
         xlsx_renderer: IOrderXlsxRenderer | None = None,
         fact_xlsx_parser: IOrderFactXlsxParser | None = None,
         max_upload_bytes: int = 5 * 1024 * 1024,
+        task_repository: TaskRepository | None = None,
+        notification_config_provider: Callable[[], OrderNotificationConfig]
+        | None = None,
     ) -> None:
         if max_upload_bytes <= 0:
             raise ValueError("max_upload_bytes должен быть положительным.")
@@ -181,6 +188,61 @@ class OrderService:
         self._xlsx_renderer = xlsx_renderer
         self._fact_xlsx_parser = fact_xlsx_parser
         self._max_upload_bytes = max_upload_bytes
+        self._task_repository = task_repository
+        self._notification_config_provider = notification_config_provider
+
+    def _get_notification_config(self) -> OrderNotificationConfig:
+        if self._notification_config_provider is None:
+            return OrderNotificationConfig()
+        return self._notification_config_provider()
+
+    def _enqueue_order_email(
+        self,
+        *,
+        order_id: int,
+        revision: int,
+        trigger: Literal[
+            "submitted",
+            "needs_confirmation",
+            "confirmed",
+            "ready",
+            "cancelled",
+        ],
+        recipient_kind: Literal["internal", "client"],
+        actor_source: OrderActorSource | None = None,
+    ) -> None:
+        if self._task_repository is None:
+            return
+        cfg = self._get_notification_config()
+        if recipient_kind == "internal":
+            if not cfg.orders_notify_emails:
+                return
+        elif trigger == "needs_confirmation":
+            if not cfg.notify_client_on_needs_confirmation:
+                return
+        elif trigger == "confirmed":
+            if not cfg.notify_client_on_confirmed:
+                return
+        elif trigger == "ready":
+            if not cfg.notify_client_on_ready:
+                return
+        else:
+            return
+
+        payload: dict[str, Any] = {
+            "order_id": order_id,
+            "revision": revision,
+            "trigger": trigger,
+            "recipient_kind": recipient_kind,
+        }
+        if actor_source is not None:
+            payload["actor_source"] = actor_source
+
+        self._task_repository.enqueue(
+            _SEND_ORDER_EMAIL_TASK_TYPE,
+            payload,
+            schema_version=_SEND_ORDER_EMAIL_SCHEMA_VERSION,
+        )
 
     def _require_order_access(self, user_id: int) -> None:
         user = self._user_repository.get_by_id(user_id)
@@ -277,27 +339,18 @@ class OrderService:
     # Round-trip экспорт/импорт .xlsx (Этапы 8.2 и 8.3)
     # ------------------------------------------------------------------
 
-    def export_order_xlsx(
+    def render_order_xlsx(
         self,
-        order_id: int,
+        order: Order,
         *,
-        user_id: int | None = None,
         prefill_fact_if_sent: bool = False,
-    ) -> tuple[Order, bytes]:
+    ) -> bytes:
         """
-        Рендерит бланк заявки .xlsx строго в памяти (без записи в /app/cache).
-        При переданном user_id проверяет владельца заявки.
+        Рендерит бланк заявки .xlsx строго в памяти из уже загруженного Order
+        (без повторного запроса к БД и без записи в /app/cache).
         """
         if self._xlsx_renderer is None:
             raise RuntimeError("xlsx_renderer не настроен в OrderService.")
-
-        order = self._order_repository.get_by_id(
-            order_id,
-            select_user=True,
-            prefetch_items=True,
-        )
-        if order is None or (user_id is not None and order.user_id != user_id):
-            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
 
         items = tuple(
             OrderXlsxLine(
@@ -326,7 +379,29 @@ class OrderService:
                 prefill_fact_if_sent and order.status == OrderStatus.SENT
             ),
         )
-        return order, self._xlsx_renderer.render(document)
+        return self._xlsx_renderer.render(document)
+
+    def export_order_xlsx(
+        self,
+        order_id: int,
+        *,
+        user_id: int | None = None,
+        prefill_fact_if_sent: bool = False,
+    ) -> tuple[Order, bytes]:
+        """
+        Рендерит бланк заявки .xlsx строго в памяти (без записи в /app/cache).
+        При переданном user_id проверяет владельца заявки.
+        """
+        order = self._order_repository.get_by_id(
+            order_id,
+            select_user=True,
+            prefetch_items=True,
+        )
+        if order is None or (user_id is not None and order.user_id != user_id):
+            raise OrderNotFoundError(f"Заявка #{order_id} не найдена.")
+        return order, self.render_order_xlsx(
+            order, prefill_fact_if_sent=prefill_fact_if_sent
+        )
 
     def import_facts_from_xlsx(
         self,
@@ -811,6 +886,12 @@ class OrderService:
                 order,
                 update_fields=["total_amount", "status", "submitted_at", "revision"],
             )
+            self._enqueue_order_email(
+                order_id=order.pk,
+                revision=order.revision,
+                trigger="submitted",
+                recipient_kind="internal",
+            )
             return OrderSubmitResult(
                 order=order,
                 removed_zero_count=removed_zero_count,
@@ -943,6 +1024,12 @@ class OrderService:
                     "revision",
                 ],
             )
+            self._enqueue_order_email(
+                order_id=order.pk,
+                revision=order.revision,
+                trigger="needs_confirmation",
+                recipient_kind="client",
+            )
             return order
 
     @staticmethod
@@ -991,6 +1078,18 @@ class OrderService:
                 order,
                 update_fields=["status", "confirmed_at", "revision"],
             )
+            self._enqueue_order_email(
+                order_id=order.pk,
+                revision=order.revision,
+                trigger="confirmed",
+                recipient_kind="internal",
+            )
+            self._enqueue_order_email(
+                order_id=order.pk,
+                revision=order.revision,
+                trigger="confirmed",
+                recipient_kind="client",
+            )
             return order
 
     def mark_ready(
@@ -1014,6 +1113,12 @@ class OrderService:
             self._order_repository.save_order(
                 order,
                 update_fields=["status", "revision"],
+            )
+            self._enqueue_order_email(
+                order_id=order.pk,
+                revision=order.revision,
+                trigger="ready",
+                recipient_kind="client",
             )
             return order
 
@@ -1079,5 +1184,12 @@ class OrderService:
             self._order_repository.save_order(
                 order,
                 update_fields=["status", "cancelled_at", "revision"],
+            )
+            self._enqueue_order_email(
+                order_id=order.pk,
+                revision=order.revision,
+                trigger="cancelled",
+                recipient_kind="internal",
+                actor_source=source,
             )
             return order

@@ -217,6 +217,92 @@ def test_smtp_settings_encryption_conflict() -> None:
         )
 
 
+
+def test_smtp_settings_orders_notify_emails_and_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in (
+        "SMTP_ORDERS_NOTIFY_EMAILS",
+        "SMTP_ORDERS_CONFIRMED_EMAIL_ATTACH_XLSX",
+        "SMTP_ORDERS_NOTIFY_CLIENT_ON_NEEDS_CONFIRMATION",
+        "SMTP_ORDERS_NOTIFY_CLIENT_ON_CONFIRMED",
+        "SMTP_ORDERS_NOTIFY_CLIENT_ON_READY",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    base_kwargs = {
+        "host": "smtp.example.com",
+        "port": 1025,
+        "use_tls": False,
+        "use_ssl": False,
+        "default_from": "no-reply@example.com",
+    }
+
+    defaults = SmtpSettings(**base_kwargs, _env_file=())
+    assert defaults.orders_notify_emails == ()
+    assert defaults.orders_confirmed_email_attach_xlsx is False
+    assert defaults.orders_notify_client_on_needs_confirmation is True
+    assert defaults.orders_notify_client_on_confirmed is False
+    assert defaults.orders_notify_client_on_ready is True
+
+    env_csv = tmp_path / ".env.csv"
+    env_csv.write_text(
+        "SMTP_ORDERS_NOTIFY_EMAILS=  Sales@Example.com, manager@example.com , sales@example.com  \n"
+        "SMTP_ORDERS_CONFIRMED_EMAIL_ATTACH_XLSX=True\n"
+        "SMTP_ORDERS_NOTIFY_CLIENT_ON_NEEDS_CONFIRMATION=False\n"
+        "SMTP_ORDERS_NOTIFY_CLIENT_ON_CONFIRMED=True\n"
+        "SMTP_ORDERS_NOTIFY_CLIENT_ON_READY=False\n",
+        encoding="utf-8",
+    )
+    from_csv = SmtpSettings(**base_kwargs, _env_file=(env_csv,))
+    assert from_csv.orders_notify_emails == ("Sales@Example.com", "manager@example.com")
+    assert from_csv.orders_confirmed_email_attach_xlsx is True
+    assert from_csv.orders_notify_client_on_needs_confirmation is False
+    assert from_csv.orders_notify_client_on_confirmed is True
+    assert from_csv.orders_notify_client_on_ready is False
+
+    env_empty = tmp_path / ".env.empty"
+    env_empty.write_text("SMTP_ORDERS_NOTIFY_EMAILS=   \n", encoding="utf-8")
+    assert SmtpSettings(**base_kwargs, _env_file=(env_empty,)).orders_notify_emails == ()
+
+    env_json = tmp_path / ".env.json"
+    env_json.write_text(
+        'SMTP_ORDERS_NOTIFY_EMAILS=["a@example.com", "B@example.com", "A@example.com"]\n',
+        encoding="utf-8",
+    )
+    assert SmtpSettings(**base_kwargs, _env_file=(env_json,)).orders_notify_emails == (
+        "a@example.com",
+        "B@example.com",
+    )
+
+    single = SmtpSettings(
+        **base_kwargs,
+        orders_notify_emails="one@example.com",
+        _env_file=(),
+    )
+    assert single.orders_notify_emails == ("one@example.com",)
+
+    for bad_value in (
+        "Цех <a@example.com>",
+        "<a@example.com>",
+        "foo@bar",
+        "a @example.com",
+        "a@example.com\r\nBcc:evil@example.com",
+        "a@example.com\n",
+        "a@.example.com",
+        "a@example..com",
+        '["valid@example.com", ""]',
+        '["not-valid-json',
+        '{"a": "b"}',
+    ):
+        with pytest.raises(ValidationError):
+            SmtpSettings(
+                **base_kwargs,
+                orders_notify_emails=bad_value,
+                _env_file=(),
+            )
+
+
 def test_app_config_immutability(test_app_config: AppConfig) -> None:
     with pytest.raises(AttributeError, match="AppConfig is immutable"):
         test_app_config.django = None
