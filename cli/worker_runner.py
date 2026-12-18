@@ -192,7 +192,11 @@ class WorkerRunner:
                 task.attempts,
                 task.max_attempts,
             )
-            self._handle_retryable_error(task, exc)
+            self._handle_retryable_error(
+                task,
+                exc,
+                redact_payload=redact_payload,
+            )
             return
 
         self._persist_outcome(

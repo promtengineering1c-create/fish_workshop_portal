@@ -665,6 +665,7 @@ class OrderService:
         draft_name: str,
         qty_by_line_id: Mapping[UUID, Decimal],
         expected_revision: int,
+        delivery_expected_at: datetime | None = None,
     ) -> tuple[Order, bool]:
         """
         Пакетно сохраняет название черновика и количества строк за одну транзакцию
@@ -676,6 +677,13 @@ class OrderService:
                 f"Название черновика не может быть длиннее {MAX_DRAFT_NAME_LEN} символов."
             )
 
+        normalized_delivery = delivery_expected_at
+        if normalized_delivery is not None and timezone.is_naive(normalized_delivery):
+            normalized_delivery = timezone.make_aware(
+                normalized_delivery,
+                timezone.get_current_timezone(),
+            )
+        
         normalized_qtys: dict[UUID, Decimal] = {}
         for line_id, raw_qty in qty_by_line_id.items():
             normalized_qtys[line_id] = _normalize_qty(
@@ -706,7 +714,8 @@ class OrderService:
                     changed_items.append(item)
 
             name_changed = cleaned_name != order.draft_name
-            if not changed_items and not name_changed:
+            delivery_changed = normalized_delivery != order.delivery_expected_at
+            if not changed_items and not name_changed and not delivery_changed:
                 return order, False
 
             if changed_items:
@@ -715,11 +724,17 @@ class OrderService:
                     now=timezone.now(),
                 )
             order.draft_name = cleaned_name
+            order.delivery_expected_at = normalized_delivery
             order.total_amount = _calc_order_total(items)
             order.revision += 1
             self._order_repository.save_order(
                 order,
-                update_fields=["draft_name", "total_amount", "revision"],
+                update_fields=[
+                    "draft_name",
+                    "delivery_expected_at",
+                    "total_amount",
+                    "revision",
+                ],
             )
             return order, True
 
@@ -941,7 +956,7 @@ class OrderService:
                 errors.append(
                     (None, "Ожидаемая дата доставки должна содержать часовой пояс.")
                 )
-
+                
             seen_line_ids: set[UUID] = set()
             validated_updates: list[tuple[OrderItem, Decimal, Decimal, Decimal]] = []
 
@@ -1146,6 +1161,52 @@ class OrderService:
             )
             return order
 
+    def set_delivery_expected_at(
+        self,
+        order_id: int,
+        *,
+        base_revision: int,
+        delivery_expected_at: datetime | None,
+        source: OrderFactSource,
+    ) -> Order:
+        """
+        Обновляет ожидаемые дату/время доставки для активного заказа (вне DRAFT/RECEIVED/CANCELLED)
+        с проверкой revision и пересчетом версии.
+        """
+        normalized_delivery = delivery_expected_at
+        if normalized_delivery is not None and timezone.is_naive(normalized_delivery):
+            normalized_delivery = timezone.make_aware(
+                normalized_delivery,
+                timezone.get_current_timezone(),
+            )
+
+        with transaction.atomic():
+            order = self._lock_order(order_id)
+            self._assert_revision(order, base_revision)
+            if order.status in {
+                OrderStatus.DRAFT,
+                OrderStatus.RECEIVED,
+                OrderStatus.CANCELLED,
+            }:
+                raise OrderInvalidStateError(
+                    "Изменять дату доставки можно только для активной оформленной заявки."
+                )
+
+            order.delivery_expected_at = normalized_delivery
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["delivery_expected_at", "revision"],
+            )
+            if order.status == OrderStatus.READY and source == "admin":
+                self._enqueue_order_email(
+                    order_id=order.pk,
+                    revision=order.revision,
+                    trigger="ready",
+                    recipient_kind="client",
+                )
+            return order
+    
     def cancel_order(
         self,
         order_id: int,

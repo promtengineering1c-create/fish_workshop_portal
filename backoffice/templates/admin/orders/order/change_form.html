@@ -56,6 +56,15 @@
             <span class="help">Доступных переходов для статуса «{{ original.get_status_display }}» нет.</span>
         {% endif %}
     </div>
+    {% if can_set_delivery %}
+        <form method="post" action="{% url 'admin:orders_order_set_delivery' original.pk %}" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline-color, #e8e8e8); display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+            {% csrf_token %}
+            <input type="hidden" name="base_revision" value="{{ original.revision }}">
+            <label for="id_admin_delivery_expected_at">Ожидаемые дата и время доставки:</label>
+            <input id="id_admin_delivery_expected_at" type="datetime-local" name="delivery_expected_at" value="{% if original.delivery_expected_at %}{{ original.delivery_expected_at|date:'Y-m-d\TH:i' }}{% endif %}">
+            <button type="submit" class="button">Сохранить дату</button>
+        </form>
+    {% endif %}
 </div>
 {% endif %}
 {% endblock %}

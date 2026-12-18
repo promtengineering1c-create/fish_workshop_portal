@@ -85,6 +85,13 @@
                     maxlength="120"
                     placeholder="Например: Заказ на пятницу"
                 >
+                <label for="id_delivery_expected_at">Ожидаемые дата и время доставки</label>
+                <input
+                    id="id_delivery_expected_at"
+                    type="datetime-local"
+                    name="delivery_expected_at"
+                    value="{% if order.delivery_expected_at %}{{ order.delivery_expected_at|date:'Y-m-d\TH:i' }}{% endif %}"
+                >
                 <button type="submit" class="btn btn-primary">Сохранить</button>
                 {% if messages %}
                     {% for message in messages %}

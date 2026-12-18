@@ -671,4 +671,166 @@ def test_copy_order_sku_fallback_only_when_unique() -> None:
     assert copied_items[0].sku == "UNIQ-1"
     assert copied_items[0].category == "Новая"
     assert copied_items[0].price == Decimal("210.00")
-    assert len(copy_result.skipped_items) == 1        
+    assert len(copy_result.skipped_items) == 1   
+
+
+@pytest.mark.django_db
+def test_draft_delivery_expected_at_service_and_web_view(client) -> None:
+    user = _create_user("draft-delivery@example.com")
+    product = _create_product(sku="DEL-1", price=Decimal("300.00"))
+    service = get_order_service()
+    tz = timezone.get_current_timezone()
+
+    draft, item = service.add_item_from_catalog(
+        user.pk,
+        category=product.category,
+        sku=product.sku,
+        qty_requested=Decimal("1"),
+    )
+    rev0 = draft.revision
+
+    # Наивный datetime приводится к aware в TIME_ZONE и увеличивает revision
+    naive_dt = datetime(2026, 12, 25, 15, 30)
+    expected_aware = timezone.make_aware(naive_dt, tz)
+    draft, changed = service.update_draft(
+        user.pk,
+        draft.pk,
+        draft_name="",
+        qty_by_line_id={item.line_id: Decimal("1")},
+        expected_revision=rev0,
+        delivery_expected_at=naive_dt,
+    )
+    assert changed is True
+    assert draft.revision == rev0 + 1
+    assert draft.delivery_expected_at == expected_aware
+
+    # Повторное сохранение с той же датой не увеличивает revision
+    draft, changed = service.update_draft(
+        user.pk,
+        draft.pk,
+        draft_name="",
+        qty_by_line_id={item.line_id: Decimal("1")},
+        expected_revision=draft.revision,
+        delivery_expected_at=expected_aware,
+    )
+    assert changed is False
+    assert draft.revision == rev0 + 1
+
+    # Веб-форма сохраняет новую дату и позволяет очистить поле пустой строкой
+    client.force_login(user)
+    save_url = reverse("web:order_save_draft", args=[draft.pk])
+    resp = client.post(
+        save_url,
+        {
+            "revision": draft.revision,
+            "draft_name": "На субботу",
+            "delivery_expected_at": "2026-12-26T11:15",
+            f"qty_{item.line_id}": "1",
+        },
+    )
+    assert resp.status_code == 302
+    draft.refresh_from_db()
+    assert draft.delivery_expected_at == timezone.make_aware(
+        datetime(2026, 12, 26, 11, 15), tz
+    )
+
+    resp_clear = client.post(
+        save_url,
+        {
+            "revision": draft.revision,
+            "draft_name": "На субботу",
+            "delivery_expected_at": "",
+            f"qty_{item.line_id}": "1",
+        },
+    )
+    assert resp_clear.status_code == 302
+    draft.refresh_from_db()
+    assert draft.delivery_expected_at is None
+
+
+@pytest.mark.django_db
+def test_set_delivery_expected_at_service_and_admin_view(client) -> None:
+    buyer = _create_user("admin-delivery-buyer@example.com")
+    product = _create_product(sku="DEL-2", price=Decimal("400.00"))
+    service = get_order_service()
+    tz = timezone.get_current_timezone()
+
+    draft, _ = service.add_item_from_catalog(
+        buyer.pk,
+        category=product.category,
+        sku=product.sku,
+        qty_requested=Decimal("1"),
+    )
+
+    # В статусе DRAFT метод set_delivery_expected_at запрещен
+    with pytest.raises(OrderInvalidStateError):
+        service.set_delivery_expected_at(
+            draft.pk,
+            base_revision=draft.revision,
+            delivery_expected_at=datetime(2026, 12, 27, 10, 0, tzinfo=tz),
+            source="admin",
+        )
+
+    order = service.submit_order(
+        buyer.pk, draft.pk, expected_revision=draft.revision
+    ).order
+
+    # Устаревшая ревизия отклоняется
+    with pytest.raises(OrderRevisionConflictError):
+        service.set_delivery_expected_at(
+            order.pk,
+            base_revision=order.revision + 5,
+            delivery_expected_at=datetime(2026, 12, 27, 10, 0, tzinfo=tz),
+            source="admin",
+        )
+
+    staff = _create_user(
+        "staff-delivery@example.com",
+        password=ADMIN_PASSWORD,
+        is_staff=True,
+        is_superuser=False,
+    )
+    staff.user_permissions.add(Permission.objects.get(codename="view_order"))
+    client.force_login(staff)
+
+    set_delivery_url = reverse("admin:orders_order_set_delivery", args=[order.pk])
+    assert client.get(set_delivery_url).status_code == 405
+    assert (
+        client.post(
+            set_delivery_url,
+            {"base_revision": order.revision, "delivery_expected_at": "2026-12-27T12:00"},
+        ).status_code
+        == 403
+    )
+
+    staff.user_permissions.add(
+        Permission.objects.get(codename="manage_order_workflow")
+    )
+    client.force_login(User.objects.get(pk=staff.pk))
+
+    rev_before = order.revision
+    resp = client.post(
+        set_delivery_url,
+        {
+            "base_revision": rev_before,
+            "delivery_expected_at": "2026-12-27T12:00",
+        },
+    )
+    assert resp.status_code == 302
+    order.refresh_from_db()
+    assert order.revision == rev_before + 1
+    assert order.delivery_expected_at == timezone.make_aware(
+        datetime(2026, 12, 27, 12, 0), tz
+    )
+
+    # В терминальном статусе CANCELLED менять дату запрещено
+    cancelled = service.cancel_order(
+        order.pk, base_revision=order.revision, source="admin"
+    )
+    with pytest.raises(OrderInvalidStateError):
+        service.set_delivery_expected_at(
+            cancelled.pk,
+            base_revision=cancelled.revision,
+            delivery_expected_at=None,
+            source="admin",
+        )

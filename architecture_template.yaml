@@ -835,6 +835,10 @@ root:
       - name: test_exchange_api.py
         is_directory: false
         description: Интеграционные тесты REST API обмена 1С <-> Django (POST /api/v1/exchange/).
+      - name: test_order_email_notifications.py
+        is_directory: false
+        description: Интеграционные тесты Email-уведомлений по B2C-заявкам (Этап 8.2,
+          Итерация B).
       - name: test_order_xlsx_roundtrip.py
         is_directory: false
         description: 'TODO: Добавить docstring в файл'
@@ -899,6 +903,10 @@ root:
         is_directory: false
         description: Тесты обработчика send_email@v1 и затирания чувствительных payload
           фоновых задач.
+      - name: test_order_email_handler.py
+        is_directory: false
+        description: Unit-тесты обработчика send_order_email@v1 (Этап 8.2, Итерация
+          B).
       - name: test_order_xlsx_parser.py
         is_directory: false
         description: 'TODO: Добавить docstring в файл'

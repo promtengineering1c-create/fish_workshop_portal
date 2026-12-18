@@ -77,6 +77,20 @@ class OrderRevisionForm(forms.Form):
     base_revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
 
 
+class OrderDeliveryForm(forms.Form):
+    """Форма изменения ожидаемой даты доставки активной заявки в /admin/."""
+
+    base_revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
+    delivery_expected_at = forms.DateTimeField(
+        label="Ожидаемые дата и время доставки",
+        required=False,
+        input_formats=_DELIVERY_INPUT_FORMATS,
+        widget=forms.DateTimeInput(
+            format=_DATETIME_LOCAL_FORMAT,
+            attrs={"type": "datetime-local"},
+        ),
+    )
+
 class OrderFactsHeaderForm(forms.Form):
     """Заголовок формы ввода факта и ожидаемого времени доставки."""
 
@@ -261,6 +275,13 @@ class OrderAdmin(admin.ModelAdmin):
                     and obj.status in FACTS_ALLOWED_STATUSES,
                     "can_set_facts": can_manage
                     and obj.status in FACTS_ALLOWED_STATUSES,
+                    "can_set_delivery": can_manage
+                    and obj.status
+                    not in {
+                        OrderStatus.DRAFT,
+                        OrderStatus.RECEIVED,
+                        OrderStatus.CANCELLED,
+                    },
                     "can_mark_ready": can_manage
                     and obj.status == OrderStatus.IN_PROGRESS,
                     "can_mark_received": can_manage
@@ -293,6 +314,11 @@ class OrderAdmin(admin.ModelAdmin):
                 "<int:order_id>/set-facts/",
                 self.admin_site.admin_view(self.set_facts_view),
                 name="orders_order_set_facts",
+            ),
+            path(
+                "<int:order_id>/set-delivery/",
+                self.admin_site.admin_view(self.set_delivery_view),
+                name="orders_order_set_delivery",
             ),
             path(
                 "<int:order_id>/mark-ready/",
@@ -607,6 +633,59 @@ class OrderAdmin(admin.ModelAdmin):
             context,
         )
 
+    def set_delivery_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        if not self.has_workflow_permission(request):
+            raise PermissionDenied
+
+        form = OrderDeliveryForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Некорректная дата доставки или ревизия заявки. Обновите страницу.",
+            )
+            return self._redirect_after_action(request, order_id)
+
+        delivery_dt = form.cleaned_data["delivery_expected_at"]
+        if delivery_dt is not None and timezone.is_naive(delivery_dt):
+            delivery_dt = timezone.make_aware(
+                delivery_dt,
+                timezone.get_current_timezone(),
+            )
+
+        actor = _actor_label(request)
+        try:
+            updated = self.admin_site.order_service.set_delivery_expected_at(
+                order_id,
+                base_revision=form.cleaned_data["base_revision"],
+                delivery_expected_at=delivery_dt,
+                source="admin",
+            )
+        except OrderNotFoundError as exc:
+            raise Http404(str(exc)) from exc
+        except (OrderRevisionConflictError, OrderInvalidStateError) as exc:
+            logger.warning(
+                "Admin set_delivery rejected for order #%d by %s: %s",
+                order_id,
+                actor,
+                exc,
+            )
+            messages.error(request, str(exc))
+            return self._redirect_after_action(request, order_id)
+
+        logger.info(
+            "Admin set_delivery succeeded for order #%d (r%d) by %s",
+            updated.pk,
+            updated.revision,
+            actor,
+        )
+        messages.success(
+            request,
+            f"Дата доставки по заявке #{updated.pk} обновлена (ревизия {updated.revision}).",
+        )
+        return self._redirect_after_action(request, updated.pk)
+    
     def _handle_simple_transition(
         self,
         request: HttpRequest,

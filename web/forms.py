@@ -296,6 +296,19 @@ class OrderSaveDraftForm(forms.Form):
     """Пакетное сохранение названия черновика и ревизии (количества qty_<uuid> парсятся в view)."""
 
     revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
+    delivery_expected_at = forms.DateTimeField(
+        label="Ожидаемые дата и время доставки",
+        required=False,
+        input_formats=(
+            "%Y-%m-%dT%H:%M",
+            "%Y-%m-%d %H:%M",
+            "%Y-%m-%d %H:%M:%S",
+        ),
+        widget=forms.DateTimeInput(
+            format="%Y-%m-%dT%H:%M",
+            attrs={"type": "datetime-local"},
+        ),
+    )
     draft_name = forms.CharField(
         label="Название черновика",
         required=False,

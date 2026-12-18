@@ -186,6 +186,46 @@ def test_worker_runner_passes_redact_flag_only_on_terminal_states() -> None:
     assert repo.mark_failed.call_args.kwargs["redact_payload"] is True
 
 
+def test_worker_runner_redacts_payload_on_unexpected_exception_exhaustion() -> None:
+    repo = MagicMock(spec=TaskRepository)
+    repo.mark_failed.return_value = True
+    repo.mark_retry.return_value = True
+
+    def _crashing_handler(ctx: TaskContext) -> dict[str, Any]:
+        raise RuntimeError("unexpected failure")
+
+    runner = WorkerRunner(
+        repository=repo,
+        handlers={("crash_task", 1): _crashing_handler},
+    )
+
+    # Попытки не исчерпаны -> retry без затирания payload
+    retry_task = BackgroundTask(
+        id=10,
+        task_type="crash_task",
+        schema_version=1,
+        payload={"secret": "otp-code", REDACT_ON_FINISH_KEY: True},
+        attempts=1,
+        max_attempts=3,
+    )
+    runner._execute_task(retry_task)
+    assert repo.mark_retry.called
+    assert not repo.mark_failed.called
+
+    # Попытки исчерпаны -> terminal FAILED с redact_payload=True
+    exhausted_task = BackgroundTask(
+        id=11,
+        task_type="crash_task",
+        schema_version=1,
+        payload={"secret": "otp-code", REDACT_ON_FINISH_KEY: True},
+        attempts=3,
+        max_attempts=3,
+    )
+    runner._execute_task(exhausted_task)
+    assert repo.mark_failed.call_args.kwargs["redact_payload"] is True
+    assert repo.mark_failed.call_args.kwargs["error_class"] == "RuntimeError"
+
+
 @pytest.mark.django_db
 def test_task_repository_redacts_payload_and_admin_masks_it() -> None:
     repo = TaskRepository()

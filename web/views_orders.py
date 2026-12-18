@@ -383,6 +383,7 @@ def order_save_draft_view(
             request.user.pk,
             order_id,
             draft_name=form.cleaned_data["draft_name"],
+            delivery_expected_at=form.cleaned_data["delivery_expected_at"],
             qty_by_line_id=qty_by_line_id,
             expected_revision=form.cleaned_data["revision"],
         )

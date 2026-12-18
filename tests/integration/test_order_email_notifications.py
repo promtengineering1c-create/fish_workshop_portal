@@ -8,6 +8,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import override_settings
+from django.utils import timezone
 import pytest
 
 from config.container import get_order_service, get_worker_runner
@@ -297,3 +298,111 @@ def test_worker_runner_e2e_sends_attachment_without_touching_cache_and_respects_
     assert skipped_task.result == {"skipped": True, "reason": "disabled"}
     assert len(mailer.sent) == 1
     assert list(Path(settings.STORAGE_CACHE_DIR).iterdir()) == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_ready_and_delivery_update_e2e_worker_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mailer = _RecordingMailer()
+    monkeypatch.setattr("config.container.get_mailer", lambda: mailer)
+
+    buyer = _create_approved_buyer("ready-e2e@example.com")
+    product = _create_product()
+    service = get_order_service()
+    tz = timezone.get_current_timezone()
+
+    with override_settings(
+        SMTP_ORDERS_NOTIFY_EMAILS=(),
+        SMTP_ORDERS_NOTIFY_CLIENT_ON_NEEDS_CONFIRMATION=False,
+        SMTP_ORDERS_NOTIFY_CLIENT_ON_CONFIRMED=False,
+        SMTP_ORDERS_NOTIFY_CLIENT_ON_READY=True,
+    ):
+        draft, item = service.add_item_from_catalog(
+            buyer.pk,
+            category=product.category,
+            sku=product.sku,
+            qty_requested=Decimal("1"),
+        )
+        order = service.submit_order(
+            buyer.pk, draft.pk, expected_revision=draft.revision
+        ).order
+
+        # Смена даты в SENT не ставит задачу отправки письма
+        order = service.set_delivery_expected_at(
+            order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=timezone.make_aware(datetime(2026, 12, 24, 10, 0), tz),
+            source="admin",
+        )
+        assert BackgroundTask.objects.count() == 0
+
+        order = service.apply_facts(
+            OrderFactUpdateData(
+                order_id=order.pk,
+                base_revision=order.revision,
+                delivery_expected_at=order.delivery_expected_at,
+                items=(
+                    OrderFactLineData(
+                        line_id=item.line_id,
+                        qty_fact=Decimal("1"),
+                        price=Decimal("450.00"),
+                    ),
+                ),
+            ),
+            source="admin",
+        )
+        order = service.confirm_order(
+            buyer.pk, order.pk, expected_revision=order.revision
+        )
+
+        # Смена даты в IN_PROGRESS также не ставит задачу
+        order = service.set_delivery_expected_at(
+            order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=timezone.make_aware(datetime(2026, 12, 25, 11, 0), tz),
+            source="admin",
+        )
+        assert BackgroundTask.objects.count() == 0
+
+        # mark_ready() ставит первую задачу (устареет после смены даты в READY)
+        order = service.mark_ready(
+            order.pk, base_revision=order.revision, source="admin"
+        )
+        assert BackgroundTask.objects.count() == 1
+
+        # Смена даты в READY (source="admin") ставит актуальную задачу
+        updated_delivery = timezone.make_aware(datetime(2026, 12, 28, 16, 45), tz)
+        order = service.set_delivery_expected_at(
+            order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=updated_delivery,
+            source="admin",
+        )
+        assert BackgroundTask.objects.count() == 2
+
+        # Воркер: первая задача (старая ревизия) -> stale skip, вторая -> отправка письма
+        runner = get_worker_runner()
+        assert runner.run_once() is True
+        assert runner.run_once() is True
+        assert runner.run_once() is False
+
+        tasks = list(BackgroundTask.objects.order_by("id"))
+        assert tasks[0].status == TaskStatus.DONE
+        assert tasks[0].result == {"skipped": True, "reason": "stale"}
+        assert tasks[1].status == TaskStatus.DONE
+        assert tasks[1].result == {"sent": True}
+
+        assert len(mailer.sent) == 1
+        assert mailer.sent[0].to_email == buyer.email
+        assert "готова к выдаче" in mailer.sent[0].subject
+        assert "28.12.2026 16:45" in mailer.sent[0].body_text
+
+        # Смена даты в READY с source="1c" не создает дополнительную задачу
+        service.set_delivery_expected_at(
+            order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=timezone.make_aware(datetime(2026, 12, 29, 12, 0), tz),
+            source="1c",
+        )
+        assert BackgroundTask.objects.count() == 2
