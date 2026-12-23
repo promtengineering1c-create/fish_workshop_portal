@@ -1,8 +1,7 @@
 """
 Регистрация B2C-заявок Order / OrderItem в Django Admin (ADR-013):
 - строго read-only карточка и inline-позиции (обход машины состояний и прямая правка line_total невозможны);
-- все переходы жизненного цикла (set_facts, mark_ready, mark_received, cancel) выполняются
-  через выделенные маршруты с передачей base_revision и делегированием в OrderService(source="admin").
+- все переходы жизненного цикла (mark_in_progress, set_facts, upload_facts, mark_received, cancel) выполняются через выделенные маршруты с передачей base_revision и делегированием в OrderService(source="admin").
 """
 
 from __future__ import annotations
@@ -69,6 +68,11 @@ def _format_limit_mb(limit_bytes: int) -> str:
 
 def _actor_label(request: HttpRequest) -> str:
     return getattr(request.user, "email", "") or request.user.get_username()
+
+def _target_status_label_for_facts(status: str) -> str:
+    if status in {OrderStatus.SENT, OrderStatus.NEEDS_CONFIRMATION}:
+        return str(OrderStatus.NEEDS_CONFIRMATION.label)
+    return str(OrderStatus.READY.label)
 
 
 class OrderRevisionForm(forms.Form):
@@ -282,8 +286,8 @@ class OrderAdmin(admin.ModelAdmin):
                         OrderStatus.RECEIVED,
                         OrderStatus.CANCELLED,
                     },
-                    "can_mark_ready": can_manage
-                    and obj.status == OrderStatus.IN_PROGRESS,
+                    "can_mark_in_progress": can_manage
+                    and obj.status == OrderStatus.SENT,
                     "can_mark_received": can_manage
                     and obj.status == OrderStatus.READY,
                     "can_cancel": can_manage and obj.status in CANCELLABLE_STATUSES,
@@ -321,9 +325,9 @@ class OrderAdmin(admin.ModelAdmin):
                 name="orders_order_set_delivery",
             ),
             path(
-                "<int:order_id>/mark-ready/",
-                self.admin_site.admin_view(self.mark_ready_view),
-                name="orders_order_mark_ready",
+                "<int:order_id>/mark-in-progress/",
+                self.admin_site.admin_view(self.mark_in_progress_view),
+                name="orders_order_mark_in_progress",
             ),
             path(
                 "<int:order_id>/mark-received/",
@@ -459,7 +463,7 @@ class OrderAdmin(admin.ModelAdmin):
                         request,
                         f"Факт и цены по заявке #{updated.pk} загружены из .xlsx "
                         f"(ревизия {updated.revision}, итого {updated.total_amount} ₽). "
-                        "Статус переведен в «Требует подтверждения».",
+                        f"Статус переведен в «{updated.get_status_display()}».",
                     )
                     return self._redirect_after_action(request, updated.pk)
         else:
@@ -467,7 +471,8 @@ class OrderAdmin(admin.ModelAdmin):
                 messages.warning(
                     request,
                     "Загрузка факта из .xlsx доступна только для заявок в статусе "
-                    "«Отправлена» или «Требует подтверждения».",
+                    "«Отправлена», «Требует подтверждения», «В работе» "
+                    "или «Готова к выдаче».",
                 )
                 return self._redirect_after_action(request, order.pk)
             form = OrderFactUploadForm()
@@ -477,6 +482,7 @@ class OrderAdmin(admin.ModelAdmin):
             "title": f"Загрузка факта из .xlsx — Заявка #{order.pk} (r{order.revision})",
             "opts": self.model._meta,
             "order": order,
+            "target_status_label": _target_status_label_for_facts(order.status),
             "form": form,
             "row_errors": row_errors,
             "remaining_errors": remaining_errors,
@@ -570,7 +576,7 @@ class OrderAdmin(admin.ModelAdmin):
                         request,
                         f"Факт и цены по заявке #{updated.pk} применены "
                         f"(ревизия {updated.revision}, итого {updated.total_amount} ₽). "
-                        "Статус переведен в «Требует подтверждения».",
+                        f"Статус переведен в «{updated.get_status_display()}».",
                     )
                     return self._redirect_after_action(request, updated.pk)
         else:
@@ -578,7 +584,8 @@ class OrderAdmin(admin.ModelAdmin):
                 messages.warning(
                     request,
                     "Ввод факта и цен доступен только для заявок в статусе "
-                    "«Отправлена» или «Требует подтверждения».",
+                    "«Отправлена», «Требует подтверждения», «В работе» "
+                    "или «Готова к выдаче».",
                 )
                 return self._redirect_after_action(request, order.pk)
 
@@ -620,6 +627,7 @@ class OrderAdmin(admin.ModelAdmin):
             "title": f"Ввод факта и цен — Заявка #{order.pk} (r{order.revision})",
             "opts": self.model._meta,
             "order": order,
+            "target_status_label": _target_status_label_for_facts(order.status),
             "header_form": header_form,
             "line_formset": line_formset,
             "form_rows": form_rows,
@@ -711,8 +719,8 @@ class OrderAdmin(admin.ModelAdmin):
         actor = _actor_label(request)
         service = self.admin_site.order_service
         try:
-            if action_name == "mark_ready":
-                updated = service.mark_ready(
+            if action_name == "mark_in_progress":
+                updated = service.mark_in_progress(
                     order_id,
                     base_revision=base_revision,
                     source="admin",
@@ -761,12 +769,12 @@ class OrderAdmin(admin.ModelAdmin):
         )
         return self._redirect_after_action(request, updated.pk)
 
-    def mark_ready_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+    def mark_in_progress_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
         return self._handle_simple_transition(
             request,
             order_id,
-            action_name="mark_ready",
-            success_template="Заявка #{order_id} переведена в статус «Готова к выдаче» (ревизия {revision}).",
+            action_name="mark_in_progress",
+            success_template="Заявка #{order_id} переведена в статус «В работе» (ревизия {revision}).",
         )
 
     def mark_received_view(self, request: HttpRequest, order_id: int) -> HttpResponse:

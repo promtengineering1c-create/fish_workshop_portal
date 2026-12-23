@@ -259,8 +259,44 @@ def test_full_lifecycle_and_price_freeze_on_submit() -> None:
     assert order.status == OrderStatus.IN_PROGRESS
     assert order.confirmed_at is not None
 
-    order = service.mark_ready(order.pk, base_revision=order.revision, source="admin")
+    # Финальный факт после сборки переводит IN_PROGRESS -> READY
+    order = service.apply_facts(
+        OrderFactUpdateData(
+            order_id=order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=delivery_at,
+            items=(
+                OrderFactLineData(
+                    line_id=item.line_id,
+                    qty_fact=Decimal("1.300"),
+                    price=Decimal("350.00"),
+                ),
+            ),
+        ),
+        source="admin",
+    )
     assert order.status == OrderStatus.READY
+    assert order.total_amount == Decimal("455.00")
+
+    # Корректировка факта до выдачи (READY -> READY)
+    order = service.apply_facts(
+        OrderFactUpdateData(
+            order_id=order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=delivery_at,
+            items=(
+                OrderFactLineData(
+                    line_id=item.line_id,
+                    qty_fact=Decimal("1.280"),
+                    price=Decimal("350.00"),
+                ),
+            ),
+        ),
+        source="admin",
+    )
+    assert order.status == OrderStatus.READY
+    assert order.total_amount == Decimal("448.00")
+
 
     order = service.mark_received(order.pk, base_revision=order.revision, source="1c")
     assert order.status == OrderStatus.RECEIVED
@@ -321,7 +357,21 @@ def test_client_can_cancel_from_any_active_stage_before_received(
     if target_status in {OrderStatus.IN_PROGRESS, OrderStatus.READY}:
         order = service.confirm_order(user.pk, order.pk, expected_revision=order.revision)
     if target_status == OrderStatus.READY:
-        order = service.mark_ready(order.pk, base_revision=order.revision, source="admin")
+        order = service.apply_facts(
+            OrderFactUpdateData(
+                order_id=order.pk,
+                base_revision=order.revision,
+                delivery_expected_at=None,
+                items=(
+                    OrderFactLineData(
+                        line_id=item.line_id,
+                        qty_fact=Decimal("1"),
+                        price=product.price,
+                    ),
+                ),
+            ),
+            source="admin",
+        )
 
     prev_revision = order.revision
     cancelled = service.cancel_order(
@@ -476,18 +526,50 @@ def test_order_admin_readonly_permissions_and_workflow_views(client) -> None:
     assert order.status == OrderStatus.NEEDS_CONFIRMATION
     assert order.total_amount == Decimal("390.00")
 
-    # Клиент подтверждает, затем админ переводит в READY и RECEIVED
+    # Клиент подтверждает, затем админ вводит итоговый факт (IN_PROGRESS -> READY) и выдает (RECEIVED)
     order = service.confirm_order(buyer.pk, order.pk, expected_revision=order.revision)
-    ready_url = reverse("admin:orders_order_mark_ready", args=[order.pk])
-    assert client.get(ready_url).status_code == 405
-    assert client.post(ready_url, {"base_revision": order.revision}).status_code == 302
+    ready_resp = client.post(
+        set_facts_url,
+        {
+            "base_revision": order.revision,
+            "delivery_expected_at": "2026-12-22T14:30",
+            "lines-TOTAL_FORMS": "1",
+            "lines-INITIAL_FORMS": "1",
+            "lines-MIN_NUM_FORMS": "0",
+            "lines-MAX_NUM_FORMS": "1000",
+            "lines-0-line_id": str(item.line_id),
+            "lines-0-qty_fact": "1.600",
+            "lines-0-price": "260.00",
+        },
+    )
+    assert ready_resp.status_code == 302
     order.refresh_from_db()
     assert order.status == OrderStatus.READY
+    assert order.total_amount == Decimal("416.00")
 
     received_url = reverse("admin:orders_order_mark_received", args=[order.pk])
     assert client.post(received_url, {"base_revision": order.revision}).status_code == 302
     order.refresh_from_db()
     assert order.status == OrderStatus.RECEIVED
+
+    # Прямой перевод SENT -> IN_PROGRESS через кнопку «Принять в работу»
+    draft2, _ = service.add_item_from_catalog(
+        buyer.pk, category=product.category, sku=product.sku, qty_requested=Decimal("1")
+    )
+    order2 = service.submit_order(
+        buyer.pk, draft2.pk, expected_revision=draft2.revision
+    ).order
+    in_progress_url = reverse("admin:orders_order_mark_in_progress", args=[order2.pk])
+    assert client.get(in_progress_url).status_code == 405
+    assert (
+        client.post(in_progress_url, {"base_revision": order2.revision}).status_code
+        == 302
+    )
+    order2.refresh_from_db()
+    assert order2.status == OrderStatus.IN_PROGRESS
+
+    with pytest.raises(OrderInvalidStateError):
+        service.mark_in_progress(order2.pk, base_revision=order2.revision, source="admin")
 
 
 # ----------------------------------------------------------------------

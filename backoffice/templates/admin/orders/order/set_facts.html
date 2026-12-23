@@ -113,7 +113,7 @@
         </fieldset>
 
         <div class="submit-row">
-            <input type="submit" value="Применить факт и перевести в «Требует подтверждения»" class="default">
+            <input type="submit" value="Применить факт и перевести в «{{ target_status_label }}»" class="default">
             {% if has_view_permission %}
                 <a href="{% url opts|admin_urlname:'change' order.pk %}" class="closelink">Отмена</a>
             {% else %}

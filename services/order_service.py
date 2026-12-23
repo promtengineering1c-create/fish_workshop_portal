@@ -1,6 +1,6 @@
 """
 Прикладной сервис управления B2C-заявками: ведение нескольких черновиков DRAFT,
-машина состояний (DRAFT -> SENT -> NEEDS_CONFIRMATION -> IN_PROGRESS -> READY -> RECEIVED
+машина состояний (DRAFT -> SENT -> [NEEDS_CONFIRMATION ->] IN_PROGRESS -> READY -> RECEIVED
 + CANCELLED до RECEIVED), контроль revision под select_for_update() и локальный пересчет сумм.
 """
 
@@ -66,6 +66,8 @@ FACTS_ALLOWED_STATUSES: frozenset[OrderStatus] = frozenset(
     {
         OrderStatus.SENT,
         OrderStatus.NEEDS_CONFIRMATION,
+        OrderStatus.IN_PROGRESS,
+        OrderStatus.READY,
     }
 )
 CANCELLABLE_STATUSES: frozenset[OrderStatus] = frozenset(
@@ -376,7 +378,8 @@ class OrderService:
             delivery_expected_at=order.delivery_expected_at,
             items=items,
             prefill_fact_from_requested=(
-                prefill_fact_if_sent and order.status == OrderStatus.SENT
+                prefill_fact_if_sent
+                and order.status in {OrderStatus.SENT, OrderStatus.IN_PROGRESS}
             ),
         )
         return self._xlsx_renderer.render(document)
@@ -912,6 +915,30 @@ class OrderService:
                 removed_zero_count=removed_zero_count,
             )
 
+    def mark_in_progress(
+        self,
+        order_id: int,
+        *,
+        base_revision: int,
+        source: OrderFactSource,
+    ) -> Order:
+        """SENT -> IN_PROGRESS (admin / 1c), если согласование условий не требуется."""
+        with transaction.atomic():
+            order = self._lock_order(order_id)
+            self._assert_revision(order, base_revision)
+            if order.status != OrderStatus.SENT:
+                raise OrderInvalidStateError(
+                    "Принять в работу можно только заявку в статусе «Отправлена»."
+                )
+
+            order.status = OrderStatus.IN_PROGRESS
+            order.revision += 1
+            self._order_repository.save_order(
+                order,
+                update_fields=["status", "revision"],
+            )
+            return order
+    
     def apply_facts(
         self,
         data: OrderFactUpdateData,
@@ -920,7 +947,7 @@ class OrderService:
         expected_order_id: int | None = None,
     ) -> Order:
         """
-        SENT | NEEDS_CONFIRMATION -> NEEDS_CONFIRMATION (admin / 1c).
+        SENT | NEEDS_CONFIRMATION -> NEEDS_CONFIRMATION; IN_PROGRESS | READY -> READY (admin / 1c).
         Единый метод для формы /admin/ (8.1), обратной загрузки .xlsx (8.3) и ORDER_SYNC (8.4).
         Все нарушения по строкам собираются за один проход в OrderFactValidationError.
         """
@@ -941,7 +968,8 @@ class OrderService:
             if order.status not in FACTS_ALLOWED_STATUSES:
                 raise OrderInvalidStateError(
                     "Применить факт и цены можно только для заявки в статусе "
-                    "«Отправлена» или «Требует подтверждения»."
+                    "«Отправлена», «Требует подтверждения», «В работе» "
+                    "или «Готова к выдаче»."
                 )
 
             existing_items = self._order_repository.list_items(order.pk)
@@ -1024,11 +1052,23 @@ class OrderService:
             except OrderValidationError as exc:
                 raise OrderFactValidationError([(None, str(exc))]) from exc
 
+            if order.status in {
+                OrderStatus.SENT,
+                OrderStatus.NEEDS_CONFIRMATION,
+            }:
+                target_status = OrderStatus.NEEDS_CONFIRMATION
+                email_trigger: Literal["needs_confirmation", "ready"] = (
+                    "needs_confirmation"
+                )
+            else:
+                target_status = OrderStatus.READY
+                email_trigger = "ready"
+            
             now = timezone.now()
             self._order_repository.bulk_update_items_facts(updated_items, now=now)
             order.delivery_expected_at = data.delivery_expected_at
             order.total_amount = order_total
-            order.status = OrderStatus.NEEDS_CONFIRMATION
+            order.status = target_status
             order.revision += 1
             self._order_repository.save_order(
                 order,
@@ -1042,7 +1082,7 @@ class OrderService:
             self._enqueue_order_email(
                 order_id=order.pk,
                 revision=order.revision,
-                trigger="needs_confirmation",
+                trigger=email_trigger,
                 recipient_kind="client",
             )
             return order
@@ -1103,36 +1143,6 @@ class OrderService:
                 order_id=order.pk,
                 revision=order.revision,
                 trigger="confirmed",
-                recipient_kind="client",
-            )
-            return order
-
-    def mark_ready(
-        self,
-        order_id: int,
-        *,
-        base_revision: int,
-        source: OrderFactSource,
-    ) -> Order:
-        """IN_PROGRESS -> READY (admin / 1c)."""
-        with transaction.atomic():
-            order = self._lock_order(order_id)
-            self._assert_revision(order, base_revision)
-            if order.status != OrderStatus.IN_PROGRESS:
-                raise OrderInvalidStateError(
-                    "Перевести в статус «Готова к выдаче» можно только заявку «В работе»."
-                )
-
-            order.status = OrderStatus.READY
-            order.revision += 1
-            self._order_repository.save_order(
-                order,
-                update_fields=["status", "revision"],
-            )
-            self._enqueue_order_email(
-                order_id=order.pk,
-                revision=order.revision,
-                trigger="ready",
                 recipient_kind="client",
             )
             return order

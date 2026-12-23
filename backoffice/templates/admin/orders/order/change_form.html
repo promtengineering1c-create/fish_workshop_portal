@@ -12,11 +12,11 @@
             </a>
         {% endif %}
 
-        {% if can_mark_ready %}
-            <form method="post" action="{% url 'admin:orders_order_mark_ready' original.pk %}" style="margin: 0;">
+        {% if can_mark_in_progress %}
+            <form method="post" action="{% url 'admin:orders_order_mark_in_progress' original.pk %}" style="margin: 0;">
                 {% csrf_token %}
                 <input type="hidden" name="base_revision" value="{{ original.revision }}">
-                <button type="submit" class="button default">Готова к выдаче</button>
+                <button type="submit" class="button default">Принять в работу</button>
             </form>
         {% endif %}
 
@@ -52,7 +52,7 @@
 
         {% if not has_workflow_permission %}
             <span class="help">Недостаточно прав (orders.manage_order_workflow) для изменения статуса заявки.</span>
-        {% elif not can_set_facts and not can_mark_ready and not can_mark_received and not can_cancel %}
+        {% elif not can_set_facts and not can_mark_in_progress and not can_mark_received and not can_cancel %}
             <span class="help">Доступных переходов для статуса «{{ original.get_status_display }}» нет.</span>
         {% endif %}
     </div>

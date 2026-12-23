@@ -17,7 +17,8 @@
 <div id="content-main">
   <p>
     Загрузите заполненный бланк <strong>.xlsx</strong>, скачанный из карточки
-    заявки <strong>#{{ order.pk }}</strong> (текущая ревизия: <strong>r{{ order.revision }}</strong>).
+    заявки <strong>#{{ order.pk }}</strong> (статус: <strong>{{ order.get_status_display }}</strong>,
+    текущая ревизия: <strong>r{{ order.revision }}</strong>).
     Максимальный размер файла: <strong>{{ max_upload_limit }}</strong>.
   </p>
   <p class="help">
@@ -57,7 +58,7 @@
     </fieldset>
 
     <div class="submit-row">
-      <input type="submit" value="Загрузить факт и пересчитать" class="default">
+      <input type="submit" value="Загрузить факт и перевести в «{{ target_status_label }}»" class="default">
       {% if has_view_permission %}
       <a href="{% url 'admin:orders_order_change' order.pk %}" class="closelink">Отмена</a>
       {% else %}
