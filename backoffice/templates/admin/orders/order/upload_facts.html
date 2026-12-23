@@ -22,8 +22,9 @@
     Максимальный размер файла: <strong>{{ max_upload_limit }}</strong>.
   </p>
   <p class="help">
-    Импортируются только <code>order_id</code>, <code>base_revision</code>,
+    Импортируются только <code>order_id</code>,
     ожидаемые дата/время доставки и значения колонок «Факт» и «Цена» по ключам строк.
+    Проверяется актуальная ревизия открытой карточки (повторно скачивать бланк после смены статуса не требуется).
     Для отсутствующей позиции укажите <code>0</code> в колонке «Факт».
   </p>
 
@@ -43,8 +44,12 @@
 
   <form method="post" enctype="multipart/form-data" novalidate>
     {% csrf_token %}
-    {% if form.non_field_errors %}
-    <div class="errornote">{{ form.non_field_errors }}</div>
+    {{ form.base_revision }}
+    {% if form.non_field_errors or form.base_revision.errors %}
+    <div class="errornote">
+      {{ form.non_field_errors }}
+      {{ form.base_revision.errors }}
+    </div>
     {% endif %}
 
     <fieldset class="module aligned">

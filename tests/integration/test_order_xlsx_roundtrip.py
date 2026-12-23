@@ -261,7 +261,10 @@ def test_admin_download_and_upload_facts_endpoints(
         edited.getvalue(),
         content_type=_XLSX_MIME,
     )
-    post_resp = admin_client.post(upload_url, {"file": upload_file})
+    post_resp = admin_client.post(
+        upload_url,
+        {"base_revision": submitted_order.revision, "file": upload_file},
+    )
     assert post_resp.status_code == 302
 
     submitted_order.refresh_from_db()
@@ -325,21 +328,31 @@ def test_admin_download_and_upload_facts_endpoints(
             edited.getvalue(),
             content_type=_XLSX_MIME,
         )
-        assert admin_client.post(upload_url, {"file": upload_file}).status_code == 302
+        assert (
+        admin_client.post(
+            upload_url,
+            {"base_revision": submitted_order.revision, "file": upload_file},
+        ).status_code
+        == 302
+    )
         submitted_order.refresh_from_db()
         assert submitted_order.status == OrderStatus.READY
         assert submitted_order.total_amount == Decimal("1900.00")
 
-        # Повторная загрузка факта в READY корректирует вес и сохраняет READY
-        dl_ready = admin_client.get(download_url)
-        raw_ready = b"".join(dl_ready.streaming_content)
-        edited_ready = _edit_xlsx(raw_ready, lambda ws: setattr(ws["G12"], "value", 1.6))
+        # Повторная загрузка старого бланка (с прошлой ревизией в B3) с актуальной base_revision формы
+        edited_ready = _edit_xlsx(raw_xlsx, lambda ws: setattr(ws["G12"], "value", 1.6))
         upload_ready = SimpleUploadedFile(
             "order_ready_fix.xlsx",
             edited_ready.getvalue(),
             content_type=_XLSX_MIME,
         )
-        assert admin_client.post(upload_url, {"file": upload_ready}).status_code == 302
+        assert (
+        admin_client.post(
+            upload_url,
+            {"base_revision": submitted_order.revision, "file": upload_ready},
+        ).status_code
+        == 302
+    )
         submitted_order.refresh_from_db()
         assert submitted_order.status == OrderStatus.READY
         assert submitted_order.total_amount == Decimal("1840.00")

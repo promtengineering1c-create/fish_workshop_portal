@@ -35,7 +35,7 @@
 * `db/users/` — `apps.py`, `models.py` (кастомный `User`, `UserActionToken`), `repositories.py`, `migrations/` (`0001`–`0005`).
 * `db/catalog/` — `apps.py`, `models.py` (плоский `Product`), `repositories.py`, `migrations/` (`0001`).
 * `db/orders/` — `apps.py`, `models.py` (`Order`, `OrderItem` с `revision` и `line_id`), `repositories.py`, `migrations/` (`0001`–`0002`).
-* `db/exchange/` — `apps.py`, `models.py` (`ExchangeInboundPacket`, `ExchangeOutboxEvent`), `repositories.py`, `contracts.py` *(дубль `services/exchange/contracts.py` — кандидат на чистку)*, `migrations/` (`0001`).
+* `db/exchange/` — `apps.py`, `models.py` (`ExchangeInboundPacket`, `ExchangeOutboxEvent`), `repositories.py`, `migrations/` (`0001`).
 * `db/tasks/` — `apps.py`, `models.py` (`BackgroundTask`), `repositories.py` (`SKIP LOCKED`, `locked_until`), `README.md`, `migrations/` (`0001`).
 
 ## Прикладные сервисы (`services/`)
@@ -75,12 +75,11 @@
   * `routers.py` — конфигурация `NinjaAPI`, обработчики ошибок `409`/`422` и роутеры.
   * `auth.py` — constant-time `ExchangeBearerAuth`.
   * `exchange.py` — эндпоинт `POST /api/v1/exchange/`.
-  * `schemas.py` — Pydantic v2 схемы обмена *(проверить актуальность относительно `services/exchange/contracts.py`)*.
 * `backoffice/` *(изолированный слой Django Admin, ADR-013)*
   * `site.py` / `registry.py` — явный `WorkshopAdminSite` с DI-фабриками и регистрация моделей без `autodiscover`.
   * `users.py` — `UserAdmin` (без `username`, модерация `order_access_status` через `AccountService`).
   * `catalog.py` — read-only `Product` + маршрут `import-xlsx/`.
-  * `orders.py` — read-only `Order`/`OrderItem` + кастомные маршруты `set_facts`, `upload_facts`, `download-xlsx`, `mark_ready`, `mark_received`, `cancel`.
+  * `orders.py` — read-only `Order`/`OrderItem` + кастомные маршруты `mark_in_progress`, `set_facts`, `upload_facts`, `set_delivery`, `download-xlsx`, `mark_received`, `cancel`.
   * `exchange.py` / `tasks.py` — read-only диагностика шины обмена и очереди `BackgroundTask` (с маскированием `payload`).
   * `templates/admin/catalog/product/` — `change_list.html`, `import_xlsx.html`.
   * `templates/admin/orders/order/` — `change_form.html`, `set_facts.html`, `upload_facts.html`.

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 import io
@@ -412,6 +412,7 @@ class OrderService:
         *,
         expected_order_id: int,
         source: OrderFactSource = "admin",
+        expected_revision: int | None = None,
     ) -> Order:
         """
         Проверяет лимит размера и разбирает .xlsx строго до открытия transaction.atomic(),
@@ -435,6 +436,8 @@ class OrderService:
             )
 
         parsed = self._fact_xlsx_parser.parse(stream)
+        if expected_revision is not None:
+            parsed = replace(parsed, base_revision=expected_revision)
         return self.apply_facts(
             parsed,
             source=source,

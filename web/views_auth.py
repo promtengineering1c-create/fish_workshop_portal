@@ -485,68 +485,52 @@ def password_reset_confirm_view(request: HttpRequest) -> HttpResponse:
         if query_token:
             if account_service.validate_password_reset_token(query_token):
                 request.session[_PASSWORD_RESET_SESSION_KEY] = query_token
-                response = redirect("web:password_reset_confirm")
-                response["Referrer-Policy"] = "no-referrer"
-                return response
-
-            request.session.pop(_PASSWORD_RESET_SESSION_KEY, None)
-            response = render(
-                request,
-                "web/auth/password_reset_confirm.html",
-                {"token_valid": False, "form": None},
-            )
+            else:
+                request.session.pop(_PASSWORD_RESET_SESSION_KEY, None)
+            response = redirect("web:password_reset_confirm")
+            # no-referrer нужен только пока ?token=... присутствует в URL этого запроса.
             response["Referrer-Policy"] = "no-referrer"
             return response
 
         session_token = request.session.get(_PASSWORD_RESET_SESSION_KEY, "")
         if not account_service.validate_password_reset_token(session_token):
             request.session.pop(_PASSWORD_RESET_SESSION_KEY, None)
-            response = render(
+            return render(
                 request,
                 "web/auth/password_reset_confirm.html",
                 {"token_valid": False, "form": None},
             )
-            response["Referrer-Policy"] = "no-referrer"
-            return response
 
-        response = render(
+        return render(
             request,
             "web/auth/password_reset_confirm.html",
             {"token_valid": True, "form": PasswordResetConfirmForm()},
         )
-        response["Referrer-Policy"] = "no-referrer"
-        return response
 
     form = PasswordResetConfirmForm(request.POST)
     if not _check_auth_rate_limit(request, action="password_reset_confirm"):
         form.add_error(None, "Слишком много попыток. Повторите через минуту.")
-        response = render(
+        return render(
             request,
             "web/auth/password_reset_confirm.html",
             {"token_valid": True, "form": form},
             status=429,
         )
-        response["Referrer-Policy"] = "no-referrer"
-        return response
 
     session_token = request.session.get(_PASSWORD_RESET_SESSION_KEY, "")
     if not session_token:
-        response = render(
+        return render(
             request,
             "web/auth/password_reset_confirm.html",
             {"token_valid": False, "form": None},
         )
-        response["Referrer-Policy"] = "no-referrer"
-        return response
 
     if not form.is_valid():
-        response = render(
+        return render(
             request,
             "web/auth/password_reset_confirm.html",
             {"token_valid": True, "form": form},
         )
-        response["Referrer-Policy"] = "no-referrer"
-        return response
 
     try:
         account_service.confirm_password_reset(
@@ -556,28 +540,22 @@ def password_reset_confirm_view(request: HttpRequest) -> HttpResponse:
     except PasswordValidationError as exc:
         for err in _extract_password_errors(exc):
             form.add_error("new_password1", err)
-        response = render(
+        return render(
             request,
             "web/auth/password_reset_confirm.html",
             {"token_valid": True, "form": form},
         )
-        response["Referrer-Policy"] = "no-referrer"
-        return response
     except (ActionTokenExpiredError, ActionTokenInvalidError):
         request.session.pop(_PASSWORD_RESET_SESSION_KEY, None)
-        response = render(
+        return render(
             request,
             "web/auth/password_reset_confirm.html",
             {"token_valid": False, "form": None},
         )
-        response["Referrer-Policy"] = "no-referrer"
-        return response
 
     request.session.pop(_PASSWORD_RESET_SESSION_KEY, None)
     request.session.pop(PENDING_VERIFY_SESSION_KEY, None)
     if request.user.is_authenticated:
         logout(request)
     messages.success(request, "Пароль успешно изменен. Войдите с новым паролем.")
-    response = redirect("web:login")
-    response["Referrer-Policy"] = "no-referrer"
-    return response
+    return redirect("web:login")

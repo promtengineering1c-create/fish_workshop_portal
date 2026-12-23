@@ -240,26 +240,26 @@ def test_password_reset_session_prg_flow_and_referrer_policy(client: Client) -> 
     raw_token = _extract_last_reset_token()
     confirm_url = reverse("web:password_reset_confirm")
 
-    # 2. Переход по ссылке с ?token=... переносит токен в сессию и делает редирект без query
+    # 2. Переход по ссылке с ?token=... переносит токен в сессию и делает редирект с no-referrer
     step1_resp = client.get(f"{confirm_url}?token={raw_token}")
     assert step1_resp.status_code == 302
     assert step1_resp["Location"] == confirm_url
     assert step1_resp["Referrer-Policy"] == "no-referrer"
     assert client.session.get("_password_reset_token") == raw_token
 
-    # 3. GET без query рендерит форму по токену из сессии
+    # 3. GET без query рендерит форму с same-origin (без no-referrer, чтобы браузер не слал Origin: null)
     step2_resp = client.get(confirm_url)
     assert step2_resp.status_code == 200
-    assert step2_resp["Referrer-Policy"] == "no-referrer"
+    assert step2_resp["Referrer-Policy"] == "same-origin"
     assert step2_resp.context["token_valid"] is True
 
-    # 4. Слабый пароль не сжигает токен и оставляет форму доступной
+    # 4. Слабый пароль не сжигает токен и оставляет same-origin для повторного POST
     weak_resp = client.post(
         confirm_url,
         {"new_password1": "123", "new_password2": "123"},
     )
     assert weak_resp.status_code == 200
-    assert weak_resp["Referrer-Policy"] == "no-referrer"
+    assert weak_resp["Referrer-Policy"] == "same-origin"
     assert weak_resp.context["token_valid"] is True
     assert client.session.get("_password_reset_token") == raw_token
 
@@ -273,16 +273,22 @@ def test_password_reset_session_prg_flow_and_referrer_policy(client: Client) -> 
     )
     assert ok_resp.status_code == 302
     assert ok_resp["Location"] == reverse("web:login")
-    assert ok_resp["Referrer-Policy"] == "no-referrer"
+    assert ok_resp["Referrer-Policy"] == "same-origin"
     assert "_password_reset_token" not in client.session
 
     user.refresh_from_db()
     assert user.check_password("BrandNewStrongPass456!") is True
 
-    # 6. Повторный переход по использованной ссылке показывает невалидный токен
-    reused_resp = client.get(f"{confirm_url}?token={raw_token}")
-    assert reused_resp.status_code == 200
-    assert reused_resp.context["token_valid"] is False
+    # 6. Повторный переход по использованной ссылке также идет через PRG-редирект с no-referrer
+    reused_redirect = client.get(f"{confirm_url}?token={raw_token}")
+    assert reused_redirect.status_code == 302
+    assert reused_redirect["Location"] == confirm_url
+    assert reused_redirect["Referrer-Policy"] == "no-referrer"
+
+    reused_page = client.get(confirm_url)
+    assert reused_page.status_code == 200
+    assert reused_page["Referrer-Policy"] == "same-origin"
+    assert reused_page.context["token_valid"] is False
 
 
 @pytest.mark.django_db
@@ -615,4 +621,39 @@ def test_login_remember_me_controls_session_expiry(client: Client) -> None:
     )
     assert resp_long.status_code == 302
     assert client.session.get_expire_at_browser_close() is False
-    assert client.session.get_expiry_age() > 0    
+    assert client.session.get_expiry_age() > 0
+
+
+@pytest.mark.django_db
+def test_password_reset_confirm_passes_csrf_with_same_origin() -> None:
+    user = User.objects.create_user(
+        email="csrfreset@example.com",
+        password="OldPassword123!",
+        is_email_verified=True,
+    )
+    # enforce_csrf_checks=True включает CsrfViewMiddleware в тестовом клиенте
+    csrf_client = Client(enforce_csrf_checks=True)
+    confirm_url = reverse("web:password_reset_confirm")
+
+    # Инициируем сброс через сервис, чтобы не зависеть от CSRF на форме запроса
+    views_auth.get_account_service().request_password_reset(user.email)
+    raw_token = _extract_last_reset_token()
+
+    csrf_client.get(f"{confirm_url}?token={raw_token}")
+    form_resp = csrf_client.get(confirm_url)
+    assert form_resp["Referrer-Policy"] == "same-origin"
+
+    # Берем CSRF-токен, который Django записал в cookie ответа формы
+    csrf_token = csrf_client.cookies["csrftoken"].value
+    # http://testserver — хост по умолчанию для django.test.Client
+    post_resp = csrf_client.post(
+        confirm_url,
+        {
+            "csrfmiddlewaretoken": csrf_token,
+            "new_password1": "BrandNewStrongPass456!",
+            "new_password2": "BrandNewStrongPass456!",
+        },
+        HTTP_ORIGIN="http://testserver",
+    )
+    assert post_resp.status_code == 302
+    assert post_resp["Location"] == reverse("web:login")

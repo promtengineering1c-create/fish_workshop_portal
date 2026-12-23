@@ -136,6 +136,7 @@ OrderFactLineFormSet = forms.formset_factory(OrderFactLineForm, extra=0)
 class OrderFactUploadForm(forms.Form):
     """Форма обратной загрузки факта и цен по заявке из .xlsx в Django Admin."""
 
+    base_revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput())
     file = forms.FileField(
         label="Файл заявки с фактом и ценами (.xlsx)",
         widget=forms.FileInput(
@@ -416,6 +417,7 @@ class OrderAdmin(admin.ModelAdmin):
                         uploaded.file,
                         expected_order_id=order.pk,
                         source="admin",
+                        expected_revision=form.cleaned_data["base_revision"],
                     )
                 except OrderNotFoundError as exc:
                     raise Http404(str(exc)) from exc
@@ -475,7 +477,9 @@ class OrderAdmin(admin.ModelAdmin):
                     "или «Готова к выдаче».",
                 )
                 return self._redirect_after_action(request, order.pk)
-            form = OrderFactUploadForm()
+            form = OrderFactUploadForm(
+                initial={"base_revision": order.revision}
+            )
 
         context = {
             **self.admin_site.each_context(request),
