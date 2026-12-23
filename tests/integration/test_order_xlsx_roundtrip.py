@@ -267,3 +267,79 @@ def test_admin_download_and_upload_facts_endpoints(
     submitted_order.refresh_from_db()
     assert submitted_order.status == OrderStatus.NEEDS_CONFIRMATION
     assert submitted_order.total_amount == Decimal("2000.00")
+
+    @pytest.mark.django_db
+    def test_admin_in_progress_xlsx_prefill_and_upload_to_ready(
+        configured_order_template,
+        submitted_order: Order,
+    ) -> None:
+        staff = User.objects.create_user(
+            email="manager-ready@example.com",
+            password="StrongPassword123!",
+        )
+        staff.is_staff = True
+        staff.save(update_fields=["is_staff"])
+        staff.user_permissions.add(
+            Permission.objects.get(codename="view_order"),
+            Permission.objects.get(codename="manage_order_workflow"),
+        )
+
+        admin_client = Client()
+        admin_client.force_login(staff)
+
+        in_progress_url = reverse(
+            "admin:orders_order_mark_in_progress", args=[submitted_order.pk]
+        )
+        download_url = reverse(
+            "admin:orders_order_download_xlsx", args=[submitted_order.pk]
+        )
+        upload_url = reverse(
+            "admin:orders_order_upload_facts", args=[submitted_order.pk]
+        )
+
+        # SENT -> IN_PROGRESS через кнопку «Принять в работу»
+        resp = admin_client.post(
+            in_progress_url, {"base_revision": submitted_order.revision}
+        )
+        assert resp.status_code == 302
+        submitted_order.refresh_from_db()
+        assert submitted_order.status == OrderStatus.IN_PROGRESS
+
+        # Скачивание .xlsx в IN_PROGRESS предзаполняет Факт из Запрошено
+        dl_resp = admin_client.get(download_url)
+        assert dl_resp.status_code == 200
+        raw_xlsx = b"".join(dl_resp.streaming_content)
+        wb = openpyxl.load_workbook(io.BytesIO(raw_xlsx), data_only=False)
+        try:
+            ws = wb.active
+            assert ws is not None
+            assert Decimal(str(ws["G12"].value)) == Decimal("1.5")
+            assert Decimal(str(ws["G13"].value)) == Decimal("2")
+        finally:
+            wb.close()
+
+        # Загрузка факта в IN_PROGRESS переводит заявку в READY
+        edited = _edit_xlsx(raw_xlsx, lambda ws: setattr(ws["G12"], "value", 1.75))
+        upload_file = SimpleUploadedFile(
+            "order_ready.xlsx",
+            edited.getvalue(),
+            content_type=_XLSX_MIME,
+        )
+        assert admin_client.post(upload_url, {"file": upload_file}).status_code == 302
+        submitted_order.refresh_from_db()
+        assert submitted_order.status == OrderStatus.READY
+        assert submitted_order.total_amount == Decimal("1900.00")
+
+        # Повторная загрузка факта в READY корректирует вес и сохраняет READY
+        dl_ready = admin_client.get(download_url)
+        raw_ready = b"".join(dl_ready.streaming_content)
+        edited_ready = _edit_xlsx(raw_ready, lambda ws: setattr(ws["G12"], "value", 1.6))
+        upload_ready = SimpleUploadedFile(
+            "order_ready_fix.xlsx",
+            edited_ready.getvalue(),
+            content_type=_XLSX_MIME,
+        )
+        assert admin_client.post(upload_url, {"file": upload_ready}).status_code == 302
+        submitted_order.refresh_from_db()
+        assert submitted_order.status == OrderStatus.READY
+        assert submitted_order.total_amount == Decimal("1840.00")

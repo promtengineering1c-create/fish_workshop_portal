@@ -149,9 +149,21 @@ def test_order_transitions_enqueue_expected_tasks_atomically() -> None:
         },
     ]
 
-    # 4. mark_ready -> client ready
-    order = service.mark_ready(
-        order.pk, base_revision=order.revision, source="admin"
+    # 4. apply_facts в IN_PROGRESS -> READY + client ready
+    order = service.apply_facts(
+        OrderFactUpdateData(
+            order_id=order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=order.delivery_expected_at,
+            items=(
+                OrderFactLineData(
+                    line_id=item.line_id,
+                    qty_fact=Decimal("1.800"),
+                    price=Decimal("460.00"),
+                ),
+            ),
+        ),
+        source="admin",
     )
     assert BackgroundTask.objects.order_by("id").last().payload == {  # type: ignore[union-attr]
         "order_id": order.pk,
@@ -178,7 +190,7 @@ def test_order_transitions_enqueue_expected_tasks_atomically() -> None:
     # Невалидный переход из CANCELLED не добавляет задач
     count_before = BackgroundTask.objects.count()
     with pytest.raises(OrderInvalidStateError):
-        service.mark_ready(order.pk, base_revision=order.revision, source="admin")
+        service.mark_in_progress(order.pk, base_revision=order.revision, source="admin")
     assert BackgroundTask.objects.count() == count_before
 
 
@@ -221,8 +233,20 @@ def test_no_tasks_enqueued_when_notifications_disabled() -> None:
     order = service.confirm_order(
         buyer.pk, order.pk, expected_revision=order.revision
     )
-    order = service.mark_ready(
-        order.pk, base_revision=order.revision, source="admin"
+    order = service.apply_facts(
+        OrderFactUpdateData(
+            order_id=order.pk,
+            base_revision=order.revision,
+            delivery_expected_at=None,
+            items=(
+                OrderFactLineData(
+                    line_id=item.line_id,
+                    qty_fact=Decimal("1"),
+                    price=Decimal("450.00"),
+                ),
+            ),
+        ),
+        source="admin",
     )
     service.cancel_order(order.pk, base_revision=order.revision, source="admin")
 
@@ -365,9 +389,21 @@ def test_ready_and_delivery_update_e2e_worker_delivery(
         )
         assert BackgroundTask.objects.count() == 0
 
-        # mark_ready() ставит первую задачу (устареет после смены даты в READY)
-        order = service.mark_ready(
-            order.pk, base_revision=order.revision, source="admin"
+        # apply_facts() в IN_PROGRESS -> READY ставит первую задачу (устареет после смены даты в READY)
+        order = service.apply_facts(
+            OrderFactUpdateData(
+                order_id=order.pk,
+                base_revision=order.revision,
+                delivery_expected_at=order.delivery_expected_at,
+                items=(
+                    OrderFactLineData(
+                        line_id=item.line_id,
+                        qty_fact=Decimal("1"),
+                        price=Decimal("450.00"),
+                    ),
+                ),
+            ),
+            source="admin",
         )
         assert BackgroundTask.objects.count() == 1
 
