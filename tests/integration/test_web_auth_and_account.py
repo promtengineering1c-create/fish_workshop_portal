@@ -135,7 +135,6 @@ def test_full_registration_verify_logout_and_safe_login_flow(
             "email": "webuser@example.com",
             "password1": "StrongPass123!",
             "password2": "StrongPass123!",
-            "website": "",
         },
     )
     assert reg_resp.status_code == 302
@@ -171,7 +170,6 @@ def test_full_registration_verify_logout_and_safe_login_flow(
             "email": "webuser@example.com",
             "password": "StrongPass123!",
             "next": "https://evil.example/phish",
-            "website": "",
         },
     )
     assert login_resp.status_code == 302
@@ -199,7 +197,6 @@ def test_login_unverified_user_recovers_pending_state_and_resends_otp(
         {
             "email": "unverified@example.com",
             "password": "StrongPass123!",
-            "website": "",
         },
     )
     assert resp.status_code == 302
@@ -232,7 +229,7 @@ def test_password_reset_session_prg_flow_and_referrer_policy(client: Client) -> 
     # 1. Запрос сброса пароля
     req_resp = client.post(
         reverse("web:password_reset_request"),
-        {"email": "resetweb@example.com", "website": ""},
+        {"email": "resetweb@example.com"},
     )
     assert req_resp.status_code == 302
     assert req_resp["Location"] == reverse("web:password_reset_request")
@@ -359,41 +356,19 @@ def test_account_dashboard_and_order_access_request(client: Client) -> None:
 @pytest.mark.parametrize(
     ("url_name", "post_data"),
     [
-        (
-            "web:register",
-            {
-                "email": "bot@example.com",
-                "password1": "StrongPass123!",
-                "password2": "StrongPass123!",
-                "website": "https://spam.example",
-            },
-        ),
-        (
-            "web:login",
-            {
-                "email": "bot@example.com",
-                "password": "StrongPass123!",
-                "website": "https://spam.example",
-            },
-        ),
-        (
-            "web:password_reset_request",
-            {
-                "email": "bot@example.com",
-                "website": "https://spam.example",
-            },
-        ),
+        "web:register",
+        "web:login",
+        "web:password_reset_request",
     ],
 )
-def test_honeypot_triggers_400_on_auth_forms(
+def test_auth_forms_do_not_render_honeypot_field(
     client: Client,
     url_name: str,
-    post_data: dict[str, str],
 ) -> None:
-    resp = client.post(reverse(url_name), post_data)
-    assert resp.status_code == 400
-    assert User.objects.filter(email="bot@example.com").count() == 0
-    assert BackgroundTask.objects.count() == 0
+    resp = client.get(reverse(url_name))
+    assert resp.status_code == 200
+    assert b'name="website"' not in resp.content
+    assert b"hp-field" not in resp.content
 
 
 @pytest.mark.django_db
@@ -482,7 +457,6 @@ def test_captcha_rejection_blocks_registration_but_not_login(
             "password1": "StrongPass123!",
             "password2": "StrongPass123!",
             "smart-token": "bad-token",
-            "website": "",
         },
     )
     assert reg_resp.status_code == 200
@@ -500,7 +474,6 @@ def test_captcha_rejection_blocks_registration_but_not_login(
             "email": "valid@example.com",
             "password": "StrongPass123!",
             "smart-token": "bad-token",
-            "website": "",
         },
     )
     # Вход защищен Redis-блокировкой вместо SmartCaptcha и не вызывает провайдера капчи
@@ -523,7 +496,6 @@ def test_captcha_provider_error_fails_closed_without_500(
             "password1": "StrongPass123!",
             "password2": "StrongPass123!",
             "smart-token": "any-token",
-            "website": "",
         },
     )
     assert resp.status_code == 200
@@ -547,7 +519,7 @@ def test_login_lockout_triggers_429_and_resets_on_success(
     for _ in range(2):
         resp = client.post(
             login_url,
-            {"email": "locked@example.com", "password": "WrongPassword!", "website": ""},
+            {"email": "locked@example.com", "password": "WrongPassword!"},
             HTTP_X_REAL_IP="203.0.113.20",
         )
         assert resp.status_code == 200
@@ -556,7 +528,7 @@ def test_login_lockout_triggers_429_and_resets_on_success(
     # 3-я неудачная попытка достигает порога -> 429
     resp_locked = client.post(
         login_url,
-        {"email": "locked@example.com", "password": "WrongPassword!", "website": ""},
+        {"email": "locked@example.com", "password": "WrongPassword!"},
         HTTP_X_REAL_IP="203.0.113.20",
     )
     assert resp_locked.status_code == 429
@@ -565,7 +537,7 @@ def test_login_lockout_triggers_429_and_resets_on_success(
     # Во время активной блокировки даже верный пароль (и с другим регистром email) дает 429
     resp_still_locked = client.post(
         login_url,
-        {"email": "LOCKED@example.com", "password": "StrongPass123!", "website": ""},
+        {"email": "LOCKED@example.com", "password": "StrongPass123!"},
         HTTP_X_REAL_IP="203.0.113.20",
     )
     assert resp_still_locked.status_code == 429
@@ -574,14 +546,14 @@ def test_login_lockout_triggers_429_and_resets_on_success(
     # Другой IP независим: после 1 ошибки успешный вход сбрасывает счетчик
     resp_other_fail = client.post(
         login_url,
-        {"email": "locked@example.com", "password": "WrongPassword!", "website": ""},
+        {"email": "locked@example.com", "password": "WrongPassword!"},
         HTTP_X_REAL_IP="203.0.113.21",
     )
     assert resp_other_fail.status_code == 200
 
     resp_other_ok = client.post(
         login_url,
-        {"email": "locked@example.com", "password": "StrongPass123!", "website": ""},
+        {"email": "locked@example.com", "password": "StrongPass123!"},
         HTTP_X_REAL_IP="203.0.113.21",
     )
     assert resp_other_ok.status_code == 302
@@ -602,7 +574,7 @@ def test_login_remember_me_controls_session_expiry(client: Client) -> None:
     # Без чекбокса remember_me сессия закрывается вместе с браузером
     resp_short = client.post(
         login_url,
-        {"email": "remember@example.com", "password": "StrongPass123!", "website": ""},
+        {"email": "remember@example.com", "password": "StrongPass123!"},
     )
     assert resp_short.status_code == 302
     assert client.session.get_expire_at_browser_close() is True
@@ -616,7 +588,6 @@ def test_login_remember_me_controls_session_expiry(client: Client) -> None:
             "email": "remember@example.com",
             "password": "StrongPass123!",
             "remember_me": "on",
-            "website": "",
         },
     )
     assert resp_long.status_code == 302

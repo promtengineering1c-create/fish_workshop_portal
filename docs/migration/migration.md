@@ -172,128 +172,175 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Ожидаемый результат:** Выведены атрибуты файла `docker-compose.yml`. Директория существует и содержит конфигурацию проекта.
 
-    ### 2.6. Проверка ПО, инструментария и прав целевого сервера
+### 2.6. Проверка ПО, инструментария и прав целевого сервера
 
-    **Место выполнения:** целевой сервер, Bash.
+**Место выполнения:** целевой сервер, Bash.
 
-    ```bash
-    (
-    set -euo pipefail
+```bash
+(
+set -euo pipefail
 
-    TARGET_DIR="/srv/apps/fish_workshop_portal"
-    MIGRATION_MODE="initial"
-    APP_ENV="production"
-    CODE_DELIVERY_METHOD="remote_git"
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+MIGRATION_MODE="initial"
+APP_ENV="production"
+CODE_DELIVERY_METHOD="remote_git"
+BACKUP_REMOTE_TYPE="yandex"
 
-    check_vars() {
-        while [ "$#" -ge 2 ]; do
-            v="$1"
-            val="$2"
-            shift 2
-            case "$val" in
-                ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
-                    echo "STOP: $v не подставлена: '$val'" >&2
-                    exit 26
-                    ;;
-            esac
-        done
-    }
-
-    check_vars \
-        TARGET_DIR "$TARGET_DIR" \
-        MIGRATION_MODE "$MIGRATION_MODE" \
-        APP_ENV "$APP_ENV" \
-        CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD"
-
-    [[ "$TARGET_DIR" == /* ]] \
-        || { echo "STOP: TARGET_DIR должна быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
-
-    case "$MIGRATION_MODE" in
-        initial|update) ;;
-        *) echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2; exit 25 ;;
-    esac
-
-    case "$CODE_DELIVERY_METHOD" in
-        remote_git|local_git|no_git) ;;
-        *) echo "STOP: CODE_DELIVERY_METHOD='$CODE_DELIVERY_METHOD', ожидается 'remote_git', 'local_git' или 'no_git'" >&2; exit 25 ;;
-    esac
-
-    BASE_BINS=(python3 rsync tar gzip curl openssl sha256sum)
-    if [[ "$CODE_DELIVERY_METHOD" == "remote_git" || "$CODE_DELIVERY_METHOD" == "local_git" ]]; then
-        BASE_BINS+=(git)
-    fi
-
-    MISSING_BASE=()
-    for bin in "${BASE_BINS[@]}"; do
-        command -v "$bin" >/dev/null 2>&1 || MISSING_BASE+=("$bin")
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
     done
-    [[ "${#MISSING_BASE[@]}" -eq 0 ]] \
-        || { echo "STOP: на целевом сервере отсутствуют обязательные утилиты: ${MISSING_BASE[*]}" >&2; exit 1; }
+}
 
-    command -v docker >/dev/null 2>&1 || { echo "STOP: утилита docker не найдена" >&2; exit 1; }
-    docker info >/dev/null 2>&1 || { echo "STOP: docker daemon недоступен для пользователя $(id -un)" >&2; exit 1; }
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    APP_ENV "$APP_ENV" \
+    CODE_DELIVERY_METHOD "$CODE_DELIVERY_METHOD" \
+    BACKUP_REMOTE_TYPE "$BACKUP_REMOTE_TYPE"
 
-    DOCKER_VER="$(docker --version)"
-    COMPOSE_SHORT="$(docker compose version --short 2>/dev/null | sed 's/^v//')" \
-        || { echo "STOP: плагин docker compose не установлен" >&2; exit 1; }
+[[ "$TARGET_DIR" == /* ]] \
+    || { echo "STOP: TARGET_DIR должна быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
 
-    python3 - "$COMPOSE_SHORT" <<'PY' || { echo "STOP: требуется docker compose >= 2.24 (ADR-011), установлено: '$COMPOSE_SHORT'" >&2; exit 1; }
-    import re, sys
-    m = re.match(r'^(\d+)\.(\d+)', sys.argv[1].strip())
-    if not m or (int(m.group(1)), int(m.group(2))) < (2, 24):
-        sys.exit(1)
-    PY
+case "$MIGRATION_MODE" in
+    initial|update) ;;
+    *) echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2; exit 25 ;;
+esac
 
-    if command -v docker-rollout >/dev/null 2>&1 \
-        || docker info --format '{{range .ClientInfo.Plugins}}{{.Name}} {{end}}' 2>/dev/null | grep -qw rollout; then
-        ROLLOUT_STATUS="ok"
+case "$CODE_DELIVERY_METHOD" in
+    remote_git|local_git|no_git) ;;
+    *) echo "STOP: CODE_DELIVERY_METHOD='$CODE_DELIVERY_METHOD', ожидается 'remote_git', 'local_git' или 'no_git'" >&2; exit 25 ;;
+esac
+
+case "$BACKUP_REMOTE_TYPE" in
+    none|yandex) ;;
+    *) echo "STOP: BACKUP_REMOTE_TYPE='$BACKUP_REMOTE_TYPE', ожидается 'none' или 'yandex'" >&2; exit 25 ;;
+esac
+
+BASE_BINS=(python3 rsync tar gzip curl openssl sha256sum)
+if [[ "$CODE_DELIVERY_METHOD" == "remote_git" || "$CODE_DELIVERY_METHOD" == "local_git" ]]; then
+    BASE_BINS+=(git)
+fi
+if [[ "$BACKUP_REMOTE_TYPE" == "yandex" ]]; then
+    BASE_BINS+=(flock)
+fi
+
+MISSING_BASE=()
+for bin in "${BASE_BINS[@]}"; do
+    command -v "$bin" >/dev/null 2>&1 || MISSING_BASE+=("$bin")
+done
+[[ "${#MISSING_BASE[@]}" -eq 0 ]] \
+    || { echo "STOP: на целевом сервере отсутствуют обязательные утилиты: ${MISSING_BASE[*]}" >&2; exit 1; }
+
+command -v docker >/dev/null 2>&1 || { echo "STOP: утилита docker не найдена" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "STOP: docker daemon недоступен для пользователя $(id -un)" >&2; exit 1; }
+
+DOCKER_VER="$(docker --version)"
+COMPOSE_SHORT="$(docker compose version --short 2>/dev/null | sed 's/^v//')" \
+    || { echo "STOP: плагин docker compose не установлен" >&2; exit 1; }
+
+python3 - "$COMPOSE_SHORT" <<'PY' || { echo "STOP: требуется docker compose >= 2.24 (ADR-011), установлено: '$COMPOSE_SHORT'" >&2; exit 1; }
+import re, sys
+m = re.match(r'^(\d+)\.(\d+)', sys.argv[1].strip())
+if not m or (int(m.group(1)), int(m.group(2))) < (2, 24):
+    sys.exit(1)
+PY
+
+if command -v docker-rollout >/dev/null 2>&1 \
+    || docker info --format '{{range .ClientInfo.Plugins}}{{.Name}} {{end}}' 2>/dev/null | grep -qw rollout; then
+    ROLLOUT_STATUS="ok"
+else
+    ROLLOUT_STATUS="absent(fallback up -d)"
+fi
+
+HTPASSWD_STATUS="ok"
+if ! command -v htpasswd >/dev/null 2>&1; then
+    if [[ "$MIGRATION_MODE" == "initial" ]]; then
+        echo "STOP: утилита htpasswd (пакет apache2-utils) не найдена — требуется для генерации .htpasswd на шаге 4.3.2 (ADR-012)" >&2
+        exit 1
+    elif [[ -s "$TARGET_DIR/data/nginx-dynamic/.htpasswd" ]]; then
+        HTPASSWD_STATUS="absent(existing .htpasswd)"
     else
-        ROLLOUT_STATUS="absent(fallback up -d)"
+        echo "STOP: утилита htpasswd не найдена, а файл '$TARGET_DIR/data/nginx-dynamic/.htpasswd' отсутствует или пуст" >&2
+        exit 1
+    fi
+fi
+
+CHGRP_STATUS="ok(root)"
+if [[ "${EUID}" -ne 0 ]]; then
+    if [[ "$MIGRATION_MODE" == "initial" || ! -s "$TARGET_DIR/data/nginx-dynamic/.htpasswd" ]]; then
+        NGINX_GID="${NGINX_WORKER_GID:-101}"
+        CHGRP_PROBE="$(mktemp /tmp/htpasswd.probe.XXXXXX)"
+        trap 'rm -f "${CHGRP_PROBE:-}"' EXIT
+        if sudo -n chgrp "${NGINX_GID}" "$CHGRP_PROBE" >/dev/null 2>&1; then
+            CHGRP_STATUS="ok(sudo)"
+        else
+            echo "STOP: требуется NOPASSWD sudo для 'chgrp ${NGINX_GID}' при генерации .htpasswd на шаге 4.3.2 (ADR-012)" >&2
+            exit 1
+        fi
+        rm -f "$CHGRP_PROBE"
+        trap - EXIT
+    else
+        CHGRP_STATUS="skipped(existing .htpasswd)"
+    fi
+fi
+
+RCLONE_STATUS="skipped(type=none)"
+SEVENZIP_STATUS="skipped(type=none)"
+if [[ "$BACKUP_REMOTE_TYPE" == "yandex" ]]; then
+    MISSING_PKGS=()
+    RCLONE_TAG="ok"
+    SEVENZIP_TAG="ok"
+    if ! command -v rclone >/dev/null 2>&1; then
+        MISSING_PKGS+=(rclone)
+        RCLONE_TAG="installed"
+    fi
+    if ! command -v 7z >/dev/null 2>&1; then
+        MISSING_PKGS+=(7zip)
+        SEVENZIP_TAG="installed"
     fi
 
-    HTPASSWD_STATUS="ok"
-    if ! command -v htpasswd >/dev/null 2>&1; then
-        if [[ "$MIGRATION_MODE" == "initial" ]]; then
-            echo "STOP: утилита htpasswd (пакет apache2-utils) не найдена — требуется для генерации .htpasswd на шаге 4.3.2 (ADR-012)" >&2
-            exit 1
-        elif [[ -s "$TARGET_DIR/data/nginx-dynamic/.htpasswd" ]]; then
-            HTPASSWD_STATUS="absent(existing .htpasswd)"
+    if (( ${#MISSING_PKGS[@]} > 0 )); then
+        echo "=== Отсутствуют пакеты бэкапа (${MISSING_PKGS[*]}), выполняется установка из репозитория Ubuntu ==="
+        if [[ "${EUID}" -eq 0 ]]; then
+            apt-get update -qq && apt-get install -y "${MISSING_PKGS[@]}" \
+                || { echo "STOP: не удалось установить пакеты (${MISSING_PKGS[*]}) через apt-get" >&2; exit 1; }
         else
-            echo "STOP: утилита htpasswd не найдена, а файл '$TARGET_DIR/data/nginx-dynamic/.htpasswd' отсутствует или пуст" >&2
-            exit 1
+            sudo apt-get update -qq && sudo apt-get install -y "${MISSING_PKGS[@]}" \
+                || { echo "STOP: не удалось установить (${MISSING_PKGS[*]}) автоматически — выполните от root/sudo: apt-get update && apt-get install -y ${MISSING_PKGS[*]}" >&2; exit 1; }
         fi
     fi
 
-    CHGRP_STATUS="ok(root)"
-    if [[ "${EUID}" -ne 0 ]]; then
-        if [[ "$MIGRATION_MODE" == "initial" || ! -s "$TARGET_DIR/data/nginx-dynamic/.htpasswd" ]]; then
-            NGINX_GID="${NGINX_WORKER_GID:-101}"
-            CHGRP_PROBE="$(mktemp /tmp/htpasswd.probe.XXXXXX)"
-            trap 'rm -f "${CHGRP_PROBE:-}"' EXIT
-            if sudo -n chgrp "${NGINX_GID}" "$CHGRP_PROBE" >/dev/null 2>&1; then
-                CHGRP_STATUS="ok(sudo)"
-            else
-                echo "STOP: требуется NOPASSWD sudo для 'chgrp ${NGINX_GID}' при генерации .htpasswd на шаге 4.3.2 (ADR-012)" >&2
-                exit 1
-            fi
-            rm -f "$CHGRP_PROBE"
-            trap - EXIT
-        else
-            CHGRP_STATUS="skipped(existing .htpasswd)"
-        fi
-    fi
+    RCLONE_VER="$(rclone version 2>/dev/null | awk 'NR==1 {v=$2} END {print v}')"
+    [[ -n "$RCLONE_VER" ]] \
+        || { echo "STOP: утилита rclone найдена, но не удалось определить её версию" >&2; exit 1; }
+    RCLONE_STATUS="${RCLONE_TAG}(${RCLONE_VER})"
 
-    STEP=2.6
-    DATE_UTC="$(date -u +%FT%T)"
-    NOTE="ПО, инструментарий и права целевого сервера проверены"
-    OUTPUT="docker=${DOCKER_VER}; compose=${COMPOSE_SHORT}; rollout=${ROLLOUT_STATUS}; base=ok; htpasswd=${HTPASSWD_STATUS}; chgrp=${CHGRP_STATUS}"
-    printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
-    )
-    ```
+    SEVENZIP_VER="$(7z i 2>/dev/null | awk '/7-Zip/ && !v {for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+/) {v=$i; break}} END {print v}')"
+    [[ -n "$SEVENZIP_VER" ]] \
+        || { echo "STOP: утилита 7z найдена, но не удалось определить её версию" >&2; exit 1; }
+    SEVENZIP_STATUS="${SEVENZIP_TAG}(${SEVENZIP_VER})"
+fi
 
-    **Ожидаемый результат:** Установлены Docker, `docker compose >= 2.24` (ADR-011), базовые утилиты (`python3`, `rsync`, `tar`, `gzip`, `curl`, `openssl`, `sha256sum`, а при `remote_git`/`local_git` — `git`); зафиксировано наличие `docker-rollout` (при отсутствии допускается fallback `up -d` с окном 5–15 с); при `initial` или отсутствии `.htpasswd` доступны `htpasswd` и право `chgrp` на группу worker-процесса Nginx.
+STEP=2.6
+DATE_UTC="$(date -u +%FT%T)"
+NOTE="ПО, инструментарий и права целевого сервера проверены"
+OUTPUT="docker=${DOCKER_VER}; compose=${COMPOSE_SHORT}; rollout=${ROLLOUT_STATUS}; base=ok; htpasswd=${HTPASSWD_STATUS}; chgrp=${CHGRP_STATUS}; rclone=${RCLONE_STATUS}; 7z=${SEVENZIP_STATUS}"
+printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
+)
+```
 
-    **Условия остановки:** Неподставленные параметры, версия `docker compose < 2.24`, отсутствие обязательной утилиты, отсутствие `htpasswd` или прав `sudo -n chgrp`.
+**Ожидаемый результат:** Установлены Docker, `docker compose` версии не ниже `2.24` (ADR-011), базовые утилиты (`python3`, `rsync`, `tar`, `gzip`, `curl`, `openssl`, `sha256sum`, при `remote_git`/`local_git` — `git`, при `backup_remote.type=yandex` — `flock`, `rclone` и `7z`); зафиксировано наличие `docker-rollout` (при отсутствии допускается fallback `up -d` с окном 5–15 с); при `initial` или отсутствии `.htpasswd` доступны `htpasswd` и право `chgrp` на группу worker-процесса Nginx; при `backup_remote.type=yandex` зафиксированы версии `rclone` и `7z` (`ok(...)` или `installed(...)`).
+
+**Условия остановки:** Неподставленные параметры, версия `docker compose` ниже `2.24`, отсутствие обязательной утилиты, отсутствие `htpasswd` или прав `sudo -n chgrp`, неуспешная установка или неработоспособность `rclone`/`7z` при `backup_remote.type=yandex`.
 
 ### 2.7. Подготовка целевой директории
 
@@ -323,6 +370,12 @@ require_value() {
                 return 26
             }
             ;;
+        rel_path)
+            [[ "$val" != /* && "$val" != *..* ]] || {
+                echo "STOP: $name должна быть относительным путём без '..': '$val'" >&2
+                return 26
+            }
+            ;;
     esac
 
     return 0
@@ -331,22 +384,32 @@ require_value() {
 set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
+TARGET_USER="uralsfish"
 ROLLBACK_DIR="/srv/backups/fish_workshop_portal/rollback"
 JOURNAL="/srv/deploy_tmp/fish_workshop_portal/migration.log"
 MIGRATION_MODE="initial"
+BACKUP_REMOTE_TYPE="yandex"
+BACKUP_CONFIG_REL_DIR=".config/uralsfish"
 
 require_value TARGET_DIR "$TARGET_DIR" path || exit 26
+require_value TARGET_USER "$TARGET_USER" plain || exit 26
 require_value JOURNAL "$JOURNAL" path || exit 26
 require_value MIGRATION_MODE "$MIGRATION_MODE" plain || exit 26
 require_value ROLLBACK_DIR "$ROLLBACK_DIR" path || exit 26
+require_value BACKUP_REMOTE_TYPE "$BACKUP_REMOTE_TYPE" plain || exit 26
 
 case "$MIGRATION_MODE" in
-    initial)
-        ;;
-    update)
-        ;;
+    initial|update) ;;
     *)
         echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2
+        exit 25
+        ;;
+esac
+
+case "$BACKUP_REMOTE_TYPE" in
+    none|yandex) ;;
+    *)
+        echo "STOP: BACKUP_REMOTE_TYPE='$BACKUP_REMOTE_TYPE', ожидается 'none' или 'yandex'" >&2
         exit 25
         ;;
 esac
@@ -365,6 +428,24 @@ done
 mkdir -p "$TARGET_DIR/data/nginx-dynamic" \
          "$TARGET_DIR/data/ssl" \
          "$TARGET_DIR/data/letsencrypt"
+
+if [[ "$BACKUP_REMOTE_TYPE" == "yandex" ]]; then
+    require_value BACKUP_CONFIG_REL_DIR "$BACKUP_CONFIG_REL_DIR" rel_path || exit 26
+    [[ "$(id -un)" == "$TARGET_USER" ]] \
+        || { echo "STOP: при BACKUP_REMOTE_TYPE=yandex шаг должен выполняться от '$TARGET_USER', текущий пользователь: '$(id -un)'" >&2; exit 1; }
+
+    BACKUP_SECRET_DIRS=(
+        "/home/${TARGET_USER}/${BACKUP_CONFIG_REL_DIR%/}"
+        "$TARGET_DIR/data/backup_yadisk"
+        "$TARGET_DIR/data/backup_yadisk/tmp"
+    )
+    for d in "${BACKUP_SECRET_DIRS[@]}"; do
+        install -d -m 700 "$d" 2>/dev/null \
+            || { echo "STOP: нет прав на создание каталога '$d' (права 700) для пользователя $(id -un)" >&2; exit 1; }
+        [[ -w "$d" ]] \
+            || { echo "STOP: нет прав записи в каталог '$d' для пользователя $(id -un)" >&2; exit 1; }
+    done
+fi
 
 case "$MIGRATION_MODE" in
     initial)
@@ -386,7 +467,7 @@ cd "$TARGET_DIR"
 pwd
 ```
 
-**Ожидаемый результат:** Директории проекта, bind-маунтов (`data/nginx-dynamic`, `data/ssl`, `data/letsencrypt`), отката и каталога журнала созданы; внешний том `pgdata` создан (при `initial`) или подтверждён (при `update`). Осуществлён переход в целевую директорию, вывод `pwd` совпадает с `target.project_dir`.
+**Ожидаемый результат:** Директории проекта, bind-маунтов (`data/nginx-dynamic`, `data/ssl`, `data/letsencrypt`), отката и каталога журнала созданы; при `backup_remote.type=yandex` созданы каталоги `/home/<target.ssh.user>/<config_relative_dir>`, `data/backup_yadisk` и `data/backup_yadisk/tmp` с правами `700`; внешний том `pgdata` создан (при `initial`) или подтверждён (при `update`). Осуществлён переход в целевую директорию, вывод `pwd` совпадает с `target.project_dir`.
 
 ### 2.9. Проверка прямого доступа «исходный → целевой» (Push)
 
@@ -2280,20 +2361,145 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Условия остановки:** Неподставленные параметры или неготовый/отсутствующий контейнер `worker` при `ENABLE_WORKER=1`.
 
-### 7.4. Проверка и настройка регламентных задач (`cron`)
+### 7.3.5. Подготовка резервного копирования на Яндекс.Диск (`rclone` + `7z`)
 
-**Место выполнения:** целевой сервер, Bash.
+**Место выполнения:** целевой сервер, Bash (под пользователем `target.ssh.user`).
 
-*(Выполняется после шага `7.3` в обоих режимах `initial` и `update`: проверяет активность `cron`, тестирует `./scripts/backup_db.sh` и продление `certbot` + `./scripts/cc.sh reload-nginx` в очищенном окружении `env -i`, а затем устанавливает или актуализирует `APP_IMAGE_TAG` в пользовательском `crontab`.)*
+*(Выполняется после шага `7.3` и перед `7.4` в обоих режимах `initial` и `update`. При `backup_remote.type=none` шаг пропускается с записью в журнал. При `backup_remote.type=yandex`: проверяет наличие `rclone` и `7z` из шага `2.6`, проверяет `rclone.conf` и `archive.pass` в каталоге `backup_remote.config_relative_dir`, инициализирует целевой каталог на Яндекс.Диске и при отсутствии создаёт первичный реестр `data/backup_yadisk/backup_files.list`.)*
+
+#### Одноразовая настройка `rclone.conf` и `archive.pass` (только при первом подключении)
+
+Выполняется, если на сервере отсутствуют `rclone.conf` или `archive.pass`. Установка `rclone` на локальной машине **не требуется** — используется SSH-туннель до целевого сервера.
+
+**Предусловия:**
+* У целевого аккаунта Яндекса активированы **Яндекс Почта** и **Яндекс.Диск** (без почтового ящика API Диска вернёт `403`).
+* В `/etc/ssh/sshd_config` на целевом сервере не запрещён локальный проброс портов (`AllowTcpForwarding` не равен `no`; по умолчанию в Ubuntu разрешён).
+
+**Порядок действий:**
+
+1. **Место выполнения:** исходный сервер, Bash.
+```bash
+(
+set -euo pipefail
+
+TARGET_HOST="95.181.154.236"
+TARGET_PORT="22"
+TARGET_USER="uralsfish"
+RCLONE_AUTH_PORT="53682"
+
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_HOST "$TARGET_HOST" \
+    TARGET_PORT "$TARGET_PORT" \
+    TARGET_USER "$TARGET_USER" \
+    RCLONE_AUTH_PORT "$RCLONE_AUTH_PORT"
+
+[[ "$TARGET_PORT" =~ ^[0-9]+$ ]] \
+    || { echo "STOP 7.3.5: TARGET_PORT должен быть целым числом: '$TARGET_PORT'" >&2; exit 26; }
+[[ "$RCLONE_AUTH_PORT" =~ ^[0-9]+$ ]] \
+    || { echo "STOP 7.3.5: RCLONE_AUTH_PORT должен быть целым числом: '$RCLONE_AUTH_PORT'" >&2; exit 26; }
+
+ssh -o ExitOnForwardFailure=yes \
+    -p "$TARGET_PORT" \
+    -L "${RCLONE_AUTH_PORT}:127.0.0.1:${RCLONE_AUTH_PORT}" \
+    "${TARGET_USER}@${TARGET_HOST}"
+)
+```
+*(Флаг `-L 53682:127.0.0.1:53682` перенаправляет обращение локального браузера к `127.0.0.1:53682` по SSH-каналу в процесс `rclone` на сервере.)*
+
+2. **В этой SSH-сессии на целевом сервере** создайте каталог секретов и запустите мастер настройки `rclone` (подставьте `backup_remote.config_relative_dir`):
+
+```bash
+(
+set -euo pipefail
+
+TARGET_USER="uralsfish"
+BACKUP_CONFIG_REL_DIR=".config/uralsfish"
+
+[[ "$(id -un)" == "$TARGET_USER" ]] \
+    || { echo "STOP 7.3.5: выполните под пользователем '$TARGET_USER'" >&2; exit 73; }
+
+BACKUP_CONFIG_DIR="/home/${TARGET_USER}/${BACKUP_CONFIG_REL_DIR%/}"
+[[ -d "$BACKUP_CONFIG_DIR" && -w "$BACKUP_CONFIG_DIR" ]] \
+    || { echo "STOP 7.3.5: каталог '$BACKUP_CONFIG_DIR' отсутствует — выполните шаг 2.7" >&2; exit 73; }
+
+rclone config --config "${BACKUP_CONFIG_DIR}/rclone.conf"
+)
+```
+   В интерактивном меню создайте один remote `yandex`:
+   * `n` (New remote) → `name>`: `yandex`
+   * `Storage>`: `yandex`
+   * `client_id>`: *Enter* (оставить пустым)
+   * `client_secret>`: *Enter* (оставить пустым)
+   * `Edit advanced config?`: `n`
+   * `Use web browser to automatically authenticate rclone with remote?`: `y`
+
+   Сервер напечатает ссылку вида `http://127.0.0.1:53682/auth?state=...` и будет ждать отклика.
+
+3. **В локальном браузере** (предпочтительно в окне инкогнито, чтобы не привязать личный аккаунт):
+   * Откройте скопированную ссылку `http://127.0.0.1:53682/auth?state=...`.
+   * Войдите в целевой аккаунт Яндекса и нажмите **«Разрешить»**.
+   * В терминале сервера появится `Got code`, затем завершите мастер: `Keep this "yandex" remote?`: `y` → `q` (Quit config).
+
+4. **На целевом сервере** сгенерируйте пароль для `.7z`-архивов (если `archive.pass` ещё не создан) и проверьте доступ к Яндекс.Диску:
+```bash
+(
+set -euo pipefail
+
+TARGET_USER="uralsfish"
+BACKUP_CONFIG_REL_DIR=".config/uralsfish"
+
+[[ "$(id -un)" == "$TARGET_USER" ]] \
+    || { echo "STOP 7.3.5: выполните под пользователем '$TARGET_USER'" >&2; exit 73; }
+
+BACKUP_CONFIG_DIR="/home/${TARGET_USER}/${BACKUP_CONFIG_REL_DIR%/}"
+RCLONE_CONF="${BACKUP_CONFIG_DIR}/rclone.conf"
+PASS_FILE="${BACKUP_CONFIG_DIR}/archive.pass"
+
+[[ -d "$BACKUP_CONFIG_DIR" && -w "$BACKUP_CONFIG_DIR" ]] \
+    || { echo "STOP 7.3.5: каталог '$BACKUP_CONFIG_DIR' отсутствует — выполните шаг 2.7" >&2; exit 73; }
+
+chmod 600 "$RCLONE_CONF"
+rclone about yandex: --config "$RCLONE_CONF"
+
+if [[ ! -f "$PASS_FILE" ]]; then
+    (umask 077 && openssl rand -hex 24 > "$PASS_FILE")
+    echo "=== СОХРАНИТЕ ПАРОЛЬ В МЕНЕДЖЕР ПАРОЛЕЙ (больше не выводится) ==="
+    cat "$PASS_FILE"
+fi
+chmod 600 "$PASS_FILE"
+)
+```
+*(Команда `openssl rand -hex 24` генерирует 48 случайных hex-символов без спецсимволов оболочки. Без этого пароля распаковать архивы с Яндекс.Диска при аварии невозможно — обязательно сохраните его локально вне сервера.)*
+
+*Проверка:* `rclone about yandex:` вывел квоту `Total / Used / Free` без ошибок `401`/`403`; оба файла в `${HOME}/.config/uralsfish/` имеют права `600`. После настройки эту туннельную SSH-сессию можно закрыть.
+
+#### Основная процедура шага `7.3.5`
 
 ```bash
 (
 set -euo pipefail
 
 TARGET_DIR="/srv/apps/fish_workshop_portal"
-APP_ENV="production"
-APP_IMAGE_TAG="0.1.17"
+TARGET_USER="uralsfish"
 MIGRATION_MODE="update"
+BACKUP_REMOTE_TYPE="yandex"
+BACKUP_CONFIG_REL_DIR=".config/uralsfish"
+RCLONE_REMOTE="yandex:uralsfish-backups/"
+RETENTION_DAYS="30"
 
 check_vars() {
     while [ "$#" -ge 2 ]; do
@@ -2311,9 +2517,167 @@ check_vars() {
 
 check_vars \
     TARGET_DIR "$TARGET_DIR" \
+    TARGET_USER "$TARGET_USER" \
+    MIGRATION_MODE "$MIGRATION_MODE" \
+    BACKUP_REMOTE_TYPE "$BACKUP_REMOTE_TYPE"
+
+case "$MIGRATION_MODE" in
+    initial|update) ;;
+    *) echo "STOP: MIGRATION_MODE='$MIGRATION_MODE', ожидается 'initial' или 'update'" >&2; exit 25 ;;
+esac
+
+case "$BACKUP_REMOTE_TYPE" in
+    none|yandex) ;;
+    *) echo "STOP: BACKUP_REMOTE_TYPE='$BACKUP_REMOTE_TYPE', ожидается 'none' или 'yandex'" >&2; exit 25 ;;
+esac
+
+[[ "$(id -un)" == "$TARGET_USER" ]] \
+    || { echo "STOP 7.3.5: шаг должен выполняться от '$TARGET_USER', текущий пользователь: '$(id -un)'" >&2; exit 73; }
+
+if [[ "$BACKUP_REMOTE_TYPE" == "none" ]]; then
+    STEP=7.3.5
+    DATE_UTC="$(date -u +%FT%T)"
+    NOTE="Внешнее резервное копирование отключено (backup_remote.type=none), шаг пропущен"
+    OUTPUT="mode=${MIGRATION_MODE}; backup_remote=none; skipped=true"
+    printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
+    exit 0
+fi
+
+check_vars \
+    BACKUP_CONFIG_REL_DIR "$BACKUP_CONFIG_REL_DIR" \
+    RCLONE_REMOTE "$RCLONE_REMOTE" \
+    RETENTION_DAYS "$RETENTION_DAYS"
+
+[[ "$BACKUP_CONFIG_REL_DIR" != /* && "$BACKUP_CONFIG_REL_DIR" != *..* ]] \
+    || { echo "STOP 7.3.5: BACKUP_CONFIG_REL_DIR должен быть относительным путём без '..': '$BACKUP_CONFIG_REL_DIR'" >&2; exit 26; }
+
+[[ "$RCLONE_REMOTE" == *: \vert{}\vert{} "$RCLONE_REMOTE" == */ ]] \
+    || { echo "STOP 7.3.5: RCLONE_REMOTE должен оканчиваться на ':' или '/': '$RCLONE_REMOTE'" >&2; exit 26; }
+
+[[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] \
+    || { echo "STOP 7.3.5: RETENTION_DAYS должен быть целым числом: '$RETENTION_DAYS'" >&2; exit 26; }
+
+BACKUP_CONFIG_DIR="/home/${TARGET_USER}/${BACKUP_CONFIG_REL_DIR%/}"
+RCLONE_CONF="${BACKUP_CONFIG_DIR}/rclone.conf"
+PASS_FILE="${BACKUP_CONFIG_DIR}/archive.pass"
+
+# 1. Проверка наличия rclone и 7z (устанавливаются на шаге 2.6)
+for bin in rclone 7z; do
+    command -v "$bin" >/dev/null 2>&1 \
+        || { echo "STOP 7.3.5: утилита '$bin' не найдена — выполните шаг 2.6" >&2; exit 73; }
+done
+
+# 2. Проверка наличия и прав файлов секретов
+[[ -d "$BACKUP_CONFIG_DIR" && -w "$BACKUP_CONFIG_DIR" ]] \
+    || { echo "STOP 7.3.5: каталог '$BACKUP_CONFIG_DIR' отсутствует — выполните шаг 2.7" >&2; exit 73; }
+[[ -f "$RCLONE_CONF" && -r "$RCLONE_CONF" ]] \
+    || { echo "STOP 7.3.5: не найден конфиг '$RCLONE_CONF' — выполните одноразовую настройку выше и повторите шаг" >&2; exit 73; }
+[[ -f "$PASS_FILE" && -r "$PASS_FILE" ]] \
+    || { echo "STOP 7.3.5: не найден файл пароля '$PASS_FILE' — выполните одноразовую настройку выше и повторите шаг" >&2; exit 73; }
+
+PASS_LINE="$(awk 'NR==1 {sub(/\r$/, ""); print}' "$PASS_FILE")"
+[[ -n "$PASS_LINE" ]] \
+    || { echo "STOP 7.3.5: файл пароля '$PASS_FILE' пуст" >&2; exit 73; }
+
+chmod 700 "$BACKUP_CONFIG_DIR"
+chmod 600 "$RCLONE_CONF" "$PASS_FILE"
+
+# 3. Проверка подключения к Яндекс.Диску и инициализация каталога архивов
+rclone mkdir "$RCLONE_REMOTE" --config "$RCLONE_CONF"
+rclone lsf "$RCLONE_REMOTE" --config "$RCLONE_CONF" >/dev/null
+
+# 4. Проверка рабочей директории (из шага 2.7) и создание первичного реестра файлов (только при отсутствии)
+WORK_DIR="${TARGET_DIR}/data/backup_yadisk"
+STAGING_DIR="${WORK_DIR}/tmp"
+LIST_FILE="${WORK_DIR}/backup_files.list"
+for d in "$WORK_DIR" "$STAGING_DIR"; do
+    [[ -d "$d" && -w "$d" ]] \
+        || { echo "STOP 7.3.5: каталог '$d' отсутствует или недоступен на запись — выполните шаг 2.7" >&2; exit 73; }
+done
+
+LIST_STATE="kept_existing"
+if [[ ! -f "$LIST_FILE" ]]; then
+    # Вставьте блок backup_remote.initial_files из docs/migration/migration.config.yaml между строками LIST
+    cat > "$LIST_FILE" <<'LIST'
+# Реестр абсолютных путей для включения в архив .7z (по одному пути на строку).
+# Файл не перезаписывается при повторных прогонах update; отсутствующие пути пропускаются с WARNING.
+/srv/apps/fish_workshop_portal/.env
+/srv/apps/fish_workshop_portal/.env.production
+/srv/apps/fish_workshop_portal/data/nginx-dynamic/.htpasswd
+LIST
+    chmod 600 "$LIST_FILE"
+    LIST_STATE="created_initial"
+fi
+
+# 5. Аудит доступности путей из реестра (нечитаемые отмечаются предупреждением)
+READABLE_COUNT=0
+WARN_COUNT=0
+while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    line="${raw_line\%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line\%"${line##*[![:space:]]}"}"
+    [[ -z "$line" \vert{}\vert{} "$line" == \#* ]] && continue
+    if [[ "$line" == /* && -r "$line" ]]; then
+        READABLE_COUNT=$((READABLE_COUNT + 1))
+    else
+        echo "WARNING 7.3.5: путь в $LIST_FILE некорректен или недоступен на чтение: '$line'" >&2
+        WARN_COUNT=$((WARN_COUNT + 1))
+    fi
+done < "$LIST_FILE"
+
+STEP=7.3.5
+DATE_UTC="$(date -u +%FT%T)"
+NOTE="Хранилище Яндекс.Диск (rclone + 7z) проверено, реестр файлов бэкапа готов"
+OUTPUT="mode=${MIGRATION_MODE}; backup_remote=${BACKUP_REMOTE_TYPE}; remote=${RCLONE_REMOTE}; retention=${RETENTION_DAYS}d; list=${LIST_STATE}; readable=${READABLE_COUNT}; warnings=${WARN_COUNT}"
+printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
+)
+```
+
+**Ожидаемый результат:** При `backup_remote.type=none` в журнале зафиксирован штатный пропуск шага `7.3.5`. При `backup_remote.type=yandex` утилиты `rclone` и `7z` доступны, каталог секретов имеет права `700`, файлы `rclone.conf` и непустой `archive.pass` имеют права `600`, целевая папка `RCLONE_REMOTE` доступна на Яндекс.Диске, файл `${TARGET_DIR}/data/backup_yadisk/backup_files.list` существует (создан при первом запуске или сохранён при `update`), в журнале зафиксирована строка шага `7.3.5`.
+
+**Условия остановки:** Неподставленные или некорректные параметры, запуск не от `target.ssh.user`, отсутствие `rclone`/`7z` (не пройден шаг `2.6`), отсутствие/пустота `rclone.conf` или `archive.pass`, ошибка доступа к `RCLONE_REMOTE`.
+
+### 7.4. Проверка и настройка регламентных задач (`cron`)
+
+**Место выполнения:** целевой сервер, Bash.
+
+*(Выполняется после шага `7.3.5` в обоих режимах `initial` и `update`: проверяет активность `cron`, тестирует `./scripts/backup_db.sh`, при `backup_remote.type=yandex` тестирует `./scripts/backup_to_yadisk.sh` с подтверждением свежего `.7z`-архива на Яндекс.Диске, проверяет продление `certbot` + `./scripts/cc.sh reload-nginx` и `purge_unverified_users` в очищенном окружении `env -i`, а затем устанавливает или актуализирует управляемый блок в пользовательском `crontab`.)*
+
+```bash
+(
+set -euo pipefail
+
+TARGET_DIR="/srv/apps/fish_workshop_portal"
+TARGET_USER="uralsfish"
+APP_ENV="production"
+APP_IMAGE_TAG="0.1.17"
+MIGRATION_MODE="update"
+BACKUP_REMOTE_TYPE="yandex"
+BACKUP_CONFIG_REL_DIR=".config/uralsfish"
+RCLONE_REMOTE="yandex:uralsfish-backups/"
+RETENTION_DAYS="30"
+
+check_vars() {
+    while [ "$#" -ge 2 ]; do
+        v="$1"
+        val="$2"
+        shift 2
+        case "$val" in
+            ""|*'⚠️'*|*'<'*|*'>'*|*'['*|*']'*|*'**'*)
+                echo "STOP: $v не подставлена: '$val'" >&2
+                exit 26
+                ;;
+        esac
+    done
+}
+
+check_vars \
+    TARGET_DIR "$TARGET_DIR" \
+    TARGET_USER "$TARGET_USER" \
     MIGRATION_MODE "$MIGRATION_MODE" \
     APP_ENV "$APP_ENV" \
-    APP_IMAGE_TAG "$APP_IMAGE_TAG"
+    APP_IMAGE_TAG "$APP_IMAGE_TAG" \
+    BACKUP_REMOTE_TYPE "$BACKUP_REMOTE_TYPE"
 
 case "$MIGRATION_MODE" in
     initial|update) ;;
@@ -2325,8 +2689,31 @@ case "$APP_ENV" in
     *) echo "STOP: APP_ENV='$APP_ENV', ожидается 'development', 'staging' или 'production'" >&2; exit 25 ;;
 esac
 
+case "$BACKUP_REMOTE_TYPE" in
+    none|yandex) ;;
+    *) echo "STOP: BACKUP_REMOTE_TYPE='$BACKUP_REMOTE_TYPE', ожидается 'none' или 'yandex'" >&2; exit 25 ;;
+esac
+
 [[ "$TARGET_DIR" == /* ]] \
     || { echo "STOP: TARGET_DIR должен быть абсолютным путём: '$TARGET_DIR'" >&2; exit 26; }
+
+[[ "$(id -un)" == "$TARGET_USER" ]] \
+    || { echo "STOP 7.4: шаг должен выполняться от '$TARGET_USER', текущий пользователь: '$(id -un)'" >&2; exit 74; }
+
+BACKUP_CONFIG_DIR=""
+if [[ "$BACKUP_REMOTE_TYPE" == "yandex" ]]; then
+    check_vars \
+        BACKUP_CONFIG_REL_DIR "$BACKUP_CONFIG_REL_DIR" \
+        RCLONE_REMOTE "$RCLONE_REMOTE" \
+        RETENTION_DAYS "$RETENTION_DAYS"
+    [[ "$BACKUP_CONFIG_REL_DIR" != /* && "$BACKUP_CONFIG_REL_DIR" != *..* ]] \
+        || { echo "STOP 7.4: BACKUP_CONFIG_REL_DIR должен быть относительным путём без '..': '$BACKUP_CONFIG_REL_DIR'" >&2; exit 26; }
+    [[ "$RCLONE_REMOTE" == *: || "$RCLONE_REMOTE" == */ ]] \
+        || { echo "STOP 7.4: RCLONE_REMOTE должен оканчиваться на ':' или '/': '$RCLONE_REMOTE'" >&2; exit 26; }
+    [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] \
+        || { echo "STOP 7.4: RETENTION_DAYS должен быть целым числом: '$RETENTION_DAYS'" >&2; exit 26; }
+    BACKUP_CONFIG_DIR="/home/${TARGET_USER}/${BACKUP_CONFIG_REL_DIR%/}"
+fi
 
 cd "$TARGET_DIR"
 
@@ -2336,7 +2723,11 @@ systemctl is-active --quiet cron \
 echo "=== Часовой пояс хоста: $(date) ==="
 
 # 2. Проверка наличия и прав исполнения регламентных скриптов
-for job_script in scripts/cc.sh scripts/backup_db.sh; do
+REQUIRED_SCRIPTS=(scripts/cc.sh scripts/backup_db.sh)
+if [[ "$BACKUP_REMOTE_TYPE" == "yandex" ]]; then
+    REQUIRED_SCRIPTS+=(scripts/backup_to_yadisk.sh)
+fi
+for job_script in "${REQUIRED_SCRIPTS[@]}"; do
     [[ -x "$job_script" ]] \
         || { echo "STOP 7.4: скрипт '$job_script' отсутствует или не исполняемый" >&2; exit 74; }
 done
@@ -2350,6 +2741,21 @@ env -i HOME="$HOME" PATH="$CRON_PATH" \
     "${TARGET_DIR}/scripts/backup_db.sh"
 [[ -n "$(find "${TARGET_DIR}/data/backups" -maxdepth 1 -type f -name '*.dump' -mmin -5 -size +0c -print -quit)" ]] \
     || { echo "STOP 7.4: не найден свежий непустой дамп БД в ${TARGET_DIR}/data/backups" >&2; exit 74; }
+
+if [[ "$BACKUP_REMOTE_TYPE" == "yandex" ]]; then
+    echo "=== Проверка scripts/backup_to_yadisk.sh ==="
+    env -i HOME="$HOME" PATH="$CRON_PATH" \
+        TARGET_DIR="$TARGET_DIR" \
+        BACKUP_CONFIG_DIR="$BACKUP_CONFIG_DIR" \
+        RCLONE_REMOTE="$RCLONE_REMOTE" \
+        RETENTION_DAYS="$RETENTION_DAYS" \
+        "${TARGET_DIR}/scripts/backup_to_yadisk.sh"
+
+    TODAY_ARCHIVE="uralsfish_$(date -u +%F).7z"
+    rclone lsf "$RCLONE_REMOTE" --config "${BACKUP_CONFIG_DIR}/rclone.conf" \
+        | grep -Fxq "$TODAY_ARCHIVE" \
+        || { echo "STOP 7.4: архив '${TODAY_ARCHIVE}' не подтверждён в '${RCLONE_REMOTE}'" >&2; exit 74; }
+fi
 
 echo "=== Проверка продления TLS (--dry-run) и reload-nginx ==="
 env -i HOME="$HOME" PATH="$CRON_PATH" \
@@ -2367,11 +2773,24 @@ env -i HOME="$HOME" PATH="$CRON_PATH" \
 # 4. Идемпотентная установка/обновление управляемого блока в пользовательском crontab
 EXISTING_CRON="$(crontab -l 2>/dev/null || true)"
 UPDATED_CRON="$(
-    EXISTING_CRON="$EXISTING_CRON" python3 - "$TARGET_DIR" "$APP_ENV" "$APP_IMAGE_TAG" "$CRON_PATH" <<'PY'
+    EXISTING_CRON="$EXISTING_CRON" python3 - \
+        "$TARGET_DIR" "$APP_ENV" "$APP_IMAGE_TAG" "$CRON_PATH" \
+        "$BACKUP_REMOTE_TYPE" "$BACKUP_CONFIG_DIR" "$RCLONE_REMOTE" "$RETENTION_DAYS" <<'PY'
 import os
+import shlex
 import sys
 
-target_dir, app_env, app_tag, cron_path = sys.argv[1:5]
+(
+    target_dir,
+    app_env,
+    app_tag,
+    cron_path,
+    backup_remote_type,
+    backup_config_dir,
+    rclone_remote,
+    retention_days,
+) = sys.argv[1:9]
+
 begin = "# BEGIN fish_workshop_portal"
 end = "# END fish_workshop_portal"
 
@@ -2391,9 +2810,30 @@ for line in lines:
 while kept and not kept[-1].strip():
     kept.pop()
 
+if backup_remote_type == "yandex":
+    lock_file = shlex.quote(f"{target_dir}/data/backup_yadisk/backup.lock")
+    backup_job = (
+        f'15 3 * * * /usr/bin/flock -n {lock_file} '
+        f'/usr/bin/env PATH="{cron_path}" '
+        f'APP_ENV={shlex.quote(app_env)} '
+        f'APP_IMAGE_TAG={shlex.quote(app_tag)} '
+        f'TARGET_DIR={shlex.quote(target_dir)} '
+        f'BACKUP_CONFIG_DIR={shlex.quote(backup_config_dir)} '
+        f'RCLONE_REMOTE={shlex.quote(rclone_remote)} '
+        f'RETENTION_DAYS={shlex.quote(retention_days)} '
+        f'/bin/bash -c \'set -euo pipefail; "$1/scripts/backup_db.sh" && "$1/scripts/backup_to_yadisk.sh"\' '
+        f'_ {shlex.quote(target_dir)} 2>&1 | logger -t fish-backup'
+    )
+else:
+    backup_job = (
+        f'15 3 * * * /usr/bin/env PATH="{cron_path}" '
+        f'APP_ENV={shlex.quote(app_env)} APP_IMAGE_TAG={shlex.quote(app_tag)} '
+        f'{shlex.quote(target_dir)}/scripts/backup_db.sh 2>&1 | logger -t fish-backup'
+    )
+
 block = [
     begin,
-    f'15 3 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} {target_dir}/scripts/backup_db.sh 2>&1 | logger -t fish-backup',
+    backup_job,
     f'20 4,16 * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} /bin/bash -c \'cd "$1" && ./scripts/cc.sh --profile tls run --rm certbot renew --quiet && ./scripts/cc.sh reload-nginx\' _ {target_dir} 2>&1 | logger -t fish-tls-renew',
     f'35 * * * * /usr/bin/env PATH="{cron_path}" APP_ENV={app_env} APP_IMAGE_TAG={app_tag} /bin/bash -c \'cd "$1" && ./scripts/cc.sh --profile worker exec -T worker python manage.py purge_unverified_users\' _ {target_dir} 2>&1 | logger -t fish-purge-unverified',
     end,
@@ -2412,13 +2852,15 @@ crontab -l
 
 STEP=7.4
 DATE_UTC="$(date -u +%FT%T)"
-NOTE="Регламентные задачи (бэкап БД, TLS renew, очистка неподтвержденных пользователей) проверены и настроены в cron"
-OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok; purge_job=ok"
+NOTE="Регламентные задачи (бэкап БД, выгрузка backup_remote=${BACKUP_REMOTE_TYPE}, TLS renew, очистка неподтвержденных пользователей) проверены и настроены в cron"
+OUTPUT="mode=${MIGRATION_MODE}; env=${APP_ENV}; tag=${APP_IMAGE_TAG}; cron=active; user_cron=ok; backup_remote=${BACKUP_REMOTE_TYPE}; purge_job=ok"
 printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 )
 ```
 
-**Ожидаемый результат:** Служба `cron` активна; контрольные прогоны бэкапа БД и `--dry-run` продления TLS с `reload-nginx` завершились без ошибок; в пользовательском `crontab` прописан актуальный `APP_IMAGE_TAG`; в журнале зафиксирована строка шага `7.4`.
+**Ожидаемый результат:** Служба `cron` активна; контрольные прогоны `backup_db.sh`, (при `yandex`) `backup_to_yadisk.sh` с подтверждением `uralsfish_YYYY-MM-DD.7z` в `RCLONE_REMOTE`, `--dry-run` продления TLS с `reload-nginx` и `purge_unverified_users` завершились без ошибок; в пользовательском `crontab` прописаны актуальный `APP_IMAGE_TAG` и цепочка бэкапа под `flock`; в журнале зафиксирована строка шага `7.4`.
+
+**Условия остановки:** Неподставленные или некорректные параметры, запуск не от `target.ssh.user`, неактивная служба `cron`, отсутствие прав исполнения у регламентных скриптов, ошибка любого контрольного прогона в `env -i` или отсутствие сегодняшнего `.7z` на Яндекс.Диске при `backup_remote.type=yandex`.
 
 ## 8. Подтверждение или отказ релиза
 

@@ -63,7 +63,7 @@ class EmailPriceForm(HoneypotMixin, forms.Form):
         ),
     )
 
-class RegisterForm(HoneypotMixin, forms.Form):
+class RegisterForm(forms.Form):
     email = forms.EmailField(
         label="Email",
         widget=forms.EmailInput(
@@ -137,7 +137,7 @@ class RegisterForm(HoneypotMixin, forms.Form):
         return cleaned
 
 
-class LoginForm(HoneypotMixin, forms.Form):
+class LoginForm(forms.Form):
     email = forms.EmailField(
         label="Email",
         widget=forms.EmailInput(
@@ -189,7 +189,7 @@ class VerifyEmailOtpForm(forms.Form):
         return raw
 
 
-class PasswordResetRequestForm(HoneypotMixin, forms.Form):
+class PasswordResetRequestForm(forms.Form):
     email = forms.EmailField(
         label="Email",
         widget=forms.EmailInput(

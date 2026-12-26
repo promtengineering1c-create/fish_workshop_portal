@@ -162,3 +162,49 @@ images:
   # Имя образа резолвится из docker-compose.yml по суффиксу :<app_tag>.
   app_tag: 0.1.17
 
+# =============================================================================
+# 8. ВНЕШНЕЕ РЕЗЕРВНОЕ КОПИРОВАНИЕ
+# =============================================================================
+# Согласование:
+#   - при backup_remote.type=none все поля секции, кроме type, задаются как null;
+#   - секреты (OAuth-токен Яндекс.Диска, пароль архива .7z) в этот файл не
+#     записываются и хранятся на целевом сервере внутри config_relative_dir
+#     в файлах rclone.conf и archive.pass (оба chmod 600);
+#   - backup_remote.initial_files используется только при первичном создании
+#     реестра data/backup_yadisk/backup_files.list и не перезаписывает его в update;
+#   - все пути в backup_remote.initial_files обязаны быть абсолютными и доступными
+#     на чтение пользователю target.ssh.user.
+backup_remote:
+  # [MUST] Тип внешнего хранилища резервных копий:
+  #   none   — внешняя выгрузка отключена (работает только локальный backup_db.sh);
+  #   yandex — выгрузка запароленного архива .7z (AES-256) на Яндекс.Диск через rclone.
+  # Влияет на обязательность:
+  #   yandex → backup_remote.config_relative_dir [MUST];
+  #            backup_remote.rclone_remote [MUST];
+  #            backup_remote.retention_days [MUST];
+  #            backup_remote.initial_files [IF type = yandex].
+  #   none   → остальные поля секции задаются как null.
+  type: yandex
+
+  # [IF type = yandex] Каталог секретов бэкапа относительно домашнего каталога
+  # пользователя target.ssh.user (/home/<target.ssh.user>/<config_relative_dir>).
+  # Содержит rclone.conf и archive.pass. Без ведущего '/' и сегментов '..'.
+  config_relative_dir: .config/uralsfish
+
+  # [IF type = yandex] Целевой каталог на Яндекс.Диске в формате rclone
+  # (<remote>:<path>/). Обязательно с завершающим ':' или '/'.
+  rclone_remote: "yandex:uralsfish-backups/"
+
+  # [IF type = yandex] Срок хранения архивов на Яндекс.Диске в днях, целое число.
+  retention_days: 30
+
+  # [IF type = yandex] Первоначальный реестр файлов для backup_files.list
+  # (переносится copy-paste в шаг 7.3.5). Абсолютные пути, по одному на строку.
+  # null — дополнительных файлов нет (в архив включается только свежий дамп БД).
+  initial_files: |
+    /srv/apps/fish_workshop_portal/.env
+    /srv/apps/fish_workshop_portal/.env.production
+    /srv/apps/fish_workshop_portal/data/nginx-dynamic/.htpasswd
+
+
+

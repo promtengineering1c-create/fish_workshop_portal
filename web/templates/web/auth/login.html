@@ -10,7 +10,6 @@
 
     <form method="post" action="{% url 'web:login' %}">
         {% csrf_token %}
-        {{ form.website }}
         {% if next %}
             <input type="hidden" name="next" value="{{ next }}">
         {% endif %}

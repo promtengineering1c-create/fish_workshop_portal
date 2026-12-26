@@ -16,7 +16,6 @@
 
     <form method="post" action="{% url 'web:register' %}">
         {% csrf_token %}
-        {{ form.website }}
 
         {% if form.non_field_errors %}
             <div class="form-errors" role="alert">{{ form.non_field_errors }}</div>

@@ -104,14 +104,6 @@ def _verify_captcha(request: HttpRequest) -> bool:
         return False
 
 
-def _log_honeypot(request: HttpRequest, *, action: str) -> None:
-    logger.warning(
-        "Honeypot triggered on auth action=%s ip=%s",
-        action,
-        get_client_ip(request) or "unknown",
-    )
-
-
 def _extract_password_errors(exc: PasswordValidationError) -> list[str]:
     messages_attr = getattr(exc, "messages", None)
     if isinstance(messages_attr, (list, tuple)):
@@ -184,14 +176,6 @@ def register_view(request: HttpRequest) -> HttpResponse:
         )
 
     if not form.is_valid():
-        if form.is_honeypot_triggered:
-            _log_honeypot(request, action="register")
-            return render(
-                request,
-                "web/auth/register.html",
-                _register_context(form),
-                status=400,
-            )
         return render(
             request,
             "web/auth/register.html",
@@ -263,14 +247,6 @@ def login_view(request: HttpRequest) -> HttpResponse:
         )
 
     if not form.is_valid():
-        if form.is_honeypot_triggered:
-            _log_honeypot(request, action="login")
-            return render(
-                request,
-                "web/auth/login.html",
-                {"form": form, "next": next_url or ""},
-                status=400,
-            )
         return render(
             request,
             "web/auth/login.html",
@@ -444,14 +420,6 @@ def password_reset_request_view(request: HttpRequest) -> HttpResponse:
         )
 
     if not form.is_valid():
-        if form.is_honeypot_triggered:
-            _log_honeypot(request, action="password_reset_request")
-            return render(
-                request,
-                "web/auth/password_reset_request.html",
-                {"form": form, **_captcha_context()},
-                status=400,
-            )
         return render(
             request,
             "web/auth/password_reset_request.html",
