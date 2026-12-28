@@ -2377,7 +2377,8 @@ printf '%s | %s | %s | %s\n' "$STEP" "$DATE_UTC" "$OUTPUT" "$NOTE"
 
 **Порядок действий:**
 
-1. **Место выполнения:** исходный сервер, Bash.
+#### 1А. **Место выполнения:** исходный сервер, Bash.
+
 ```bash
 (
 set -euo pipefail
@@ -2419,6 +2420,64 @@ ssh -o ExitOnForwardFailure=yes \
 )
 ```
 *(Флаг `-L 53682:127.0.0.1:53682` перенаправляет обращение локального браузера к `127.0.0.1:53682` по SSH-каналу в процесс `rclone` на сервере.)*
+
+#### 1Б. **Место выполнения:** машнина оператора, PowerShell.
+
+```
+PowerShell
+& {
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+
+    $TARGET_HOST      = "95.181.154.236"
+    $TARGET_PORT      = "22"
+    $TARGET_USER      = "uralsfish"
+    $RCLONE_AUTH_PORT = "53682"
+    $PROXY_JUMP       = "" # пусто = прямое подключение; или "user@source_host" (при доступе только через исходный сервер)
+
+    function Assert-Vars {
+        param([System.Collections.IDictionary]$Vars)
+        foreach ($k in $Vars.Keys) {
+            $val = [string]$Vars[$k]
+            if ([string]::IsNullOrWhiteSpace($val) -or $val -match '⚠️|<|>|\[|\]|\*\*') {
+                throw "STOP 7.3.5 (code 26): $k не подставлена: '$val'"
+            }
+        }
+    }
+
+    Assert-Vars ([ordered]@{
+        TARGET_HOST      = $TARGET_HOST
+        TARGET_PORT      = $TARGET_PORT
+        TARGET_USER      = $TARGET_USER
+        RCLONE_AUTH_PORT = $RCLONE_AUTH_PORT
+    })
+
+    if ($PROXY_JUMP -match '⚠️|<|>|\[|\]|\*\*') {
+        throw "STOP 7.3.5 (code 26): PROXY_JUMP содержит плейсхолдер: '$PROXY_JUMP'"
+    }
+    if ($TARGET_PORT -notmatch '^\d+$') {
+        throw "STOP 7.3.5 (code 26): TARGET_PORT должен быть целым числом: '$TARGET_PORT'"
+    }
+    if ($RCLONE_AUTH_PORT -notmatch '^\d+$') {
+        throw "STOP 7.3.5 (code 26): RCLONE_AUTH_PORT должен быть целым числом: '$RCLONE_AUTH_PORT'"
+    }
+    if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) {
+        throw "STOP 7.3.5 (code 73): OpenSSH-клиент (ssh) не найден в PATH"
+    }
+
+    $sshArgs = @(
+        '-o', 'ExitOnForwardFailure=yes',
+        '-p', $TARGET_PORT,
+        '-L', "${RCLONE_AUTH_PORT}:127.0.0.1:${RCLONE_AUTH_PORT}"
+    )
+    if (-not [string]::IsNullOrWhiteSpace($PROXY_JUMP)) {
+        $sshArgs += @('-J', $PROXY_JUMP)
+    }
+    $sshArgs += "${TARGET_USER}@${TARGET_HOST}"
+
+    & ssh @sshArgs
+}
+```
 
 2. **В этой SSH-сессии на целевом сервере** создайте каталог секретов и запустите мастер настройки `rclone` (подставьте `backup_remote.config_relative_dir`):
 
@@ -2551,7 +2610,7 @@ check_vars \
 [[ "$BACKUP_CONFIG_REL_DIR" != /* && "$BACKUP_CONFIG_REL_DIR" != *..* ]] \
     || { echo "STOP 7.3.5: BACKUP_CONFIG_REL_DIR должен быть относительным путём без '..': '$BACKUP_CONFIG_REL_DIR'" >&2; exit 26; }
 
-[[ "$RCLONE_REMOTE" == *: \vert{}\vert{} "$RCLONE_REMOTE" == */ ]] \
+[[ "$RCLONE_REMOTE" == *: || "$RCLONE_REMOTE" == */ ]] \
     || { echo "STOP 7.3.5: RCLONE_REMOTE должен оканчиваться на ':' или '/': '$RCLONE_REMOTE'" >&2; exit 26; }
 
 [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] \
@@ -2613,10 +2672,10 @@ fi
 READABLE_COUNT=0
 WARN_COUNT=0
 while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
-    line="${raw_line\%$'\r'}"
+    line=${raw_line%$'\r'}
     line="${line#"${line%%[![:space:]]*}"}"
-    line="${line\%"${line##*[![:space:]]}"}"
-    [[ -z "$line" \vert{}\vert{} "$line" == \#* ]] && continue
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
     if [[ "$line" == /* && -r "$line" ]]; then
         READABLE_COUNT=$((READABLE_COUNT + 1))
     else
