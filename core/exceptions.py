@@ -289,4 +289,30 @@ class OrderFactValidationError(OrderError):
                 self.errors,
                 default_message="Ошибка валидации фактических данных по заявке.",
             )
+        )
+
+
+class ApiClientError(FishWorkshopError):
+    """Базовое исключение управления и аутентификации сервисных API-клиентов."""
+
+
+class ApiClientNotFoundError(ApiClientError):
+    """Сервисный API-клиент с указанным идентификатором не найден."""
+
+
+class ApiClientUsernameExistsError(ApiClientError):
+    """Сервисный API-клиент с таким username уже существует."""
+
+
+class ApiClientValidationError(ApiClientError):
+    """Невалидные параметры сервисного API-клиента (username, name, scopes)."""
+
+
+class InsufficientScopeError(ApiClientError):
+    """Аутентифицированный API-клиент не имеет требуемого scope (HTTP 403)."""
+
+    def __init__(self, required_scope: str) -> None:
+        self.required_scope = required_scope
+        super().__init__(
+            f"Недостаточно прав для операции (требуется scope '{required_scope}')."
         )             
