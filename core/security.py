@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import secrets
 
-DEFAULT_TOKEN_BYTES = 32
+DEFAULT_API_SECRET_BYTES = 32
 MIN_TOKEN_BYTES = 16
 DEFAULT_OTP_DIGITS = 6
 MIN_OTP_DIGITS = 4

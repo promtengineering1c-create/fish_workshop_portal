@@ -290,8 +290,8 @@ git push origin 0.1.0
 или 
 
 ## Установка/свиг тега (релиза)
-git tag -f 0.1.18
-git push origin 0.1.18 -f
+git tag -f 0.2.0
+git push origin 0.2.0 -f
 
 git fetch
 git log origin/main --oneline --decorate -10
