@@ -22,6 +22,7 @@ from core.interfaces import (
     IStorage,
     IXlsxRenderer,
 )
+from db.apiclient.repositories import ApiClientRepository
 from db.catalog.repositories import CatalogRepository
 from db.exchange.repositories import ExchangeRepository
 from db.orders.repositories import OrderRepository
@@ -38,6 +39,7 @@ from integrations.xlsx.openpyxl_order_renderer import OpenpyxlOrderRenderer
 from integrations.xlsx.openpyxl_parser import OpenpyxlCatalogParser
 from integrations.xlsx.openpyxl_renderer import OpenpyxlPriceRenderer
 from services.account_service import AccountService
+from services.apiclient_service import ApiClientService
 from services.catalog_service import CatalogService
 from services.exchange.handlers import build_exchange_handlers
 from services.exchange.processor import ExchangeProcessor
@@ -188,6 +190,19 @@ def get_user_repository() -> UserRepository:
 @lru_cache(maxsize=1)
 def get_action_token_repository() -> ActionTokenRepository:
     return ActionTokenRepository()
+
+
+@lru_cache(maxsize=1)
+def get_api_client_repository() -> ApiClientRepository:
+    return ApiClientRepository()
+
+
+@lru_cache(maxsize=1)
+def get_api_client_service() -> ApiClientService:
+    return ApiClientService(
+        repository=get_api_client_repository(),
+        secret_pepper=settings.SECURITY_API_CLIENT_SECRET_PEPPER,
+    )
 
 
 @lru_cache(maxsize=1)

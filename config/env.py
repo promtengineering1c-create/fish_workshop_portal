@@ -40,7 +40,7 @@ NonEmptySecretStr = Annotated[
     ),
     Field(min_length=1),
 ]
-ApiTokenSecretStr = Annotated[
+HighEntropySecretStr = Annotated[
     SecretStr,
     BeforeValidator(
         lambda v: v.get_secret_value().strip()
@@ -163,7 +163,7 @@ class RedisSettings(_BaseDomainSettings):
 class SecuritySettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="SECURITY_")
 
-    api_token: ApiTokenSecretStr
+    api_client_secret_pepper: HighEntropySecretStr
     rate_limit_per_minute: Annotated[int, Field(gt=0)] = 60
     auth_rate_limit_per_minute: Annotated[int, Field(gt=0)] = 10
     login_max_failed_attempts: Annotated[int, Field(ge=1, le=20)] = 5

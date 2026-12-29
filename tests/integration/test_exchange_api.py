@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 from uuid import uuid4
@@ -9,6 +10,8 @@ from uuid import uuid4
 from django.test import Client
 import pytest
 
+from config.container import clear_caches, get_api_client_service
+from db.apiclient.models import ApiClient
 from db.exchange.models import (
     ExchangeInboundPacket,
     ExchangeOutboxEvent,
@@ -18,18 +21,37 @@ from db.exchange.repositories import ExchangeRepository
 from db.users.models import OrderAccessStatus, User
 
 _EXCHANGE_URL = "/api/v1/exchange/"
-_TEST_API_TOKEN = "test-1c-bearer-token-secret"
+_TEST_API_PEPPER = "test-api-client-secret-pepper-0123456789"
+
+
+def _basic_auth_header(username: str, secret: str) -> str:
+    encoded = base64.b64encode(f"{username}:{secret}".encode("utf-8")).decode("ascii")
+    return f"Basic {encoded}"
+
+
+@pytest.fixture
+def exchange_api_client(settings: Any) -> tuple[ApiClient, str]:
+    settings.SECURITY_API_CLIENT_SECRET_PEPPER = _TEST_API_PEPPER
+    clear_caches()
+    return get_api_client_service().create_client(
+        username="1c_exchange_test",
+        name="1С Обмен (тест)",
+        scopes=("exchange:sync",),
+    )
 
 
 def _post_exchange(
     client: Client,
     body: dict[str, Any] | str,
     *,
-    token: str | None = _TEST_API_TOKEN,
+    credentials: tuple[str, str] | None = None,
+    auth_header: str | None = None,
 ) -> Any:
     headers: dict[str, str] = {}
-    if token is not None:
-        headers["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+    if auth_header is not None:
+        headers["HTTP_AUTHORIZATION"] = auth_header
+    elif credentials is not None:
+        headers["HTTP_AUTHORIZATION"] = _basic_auth_header(*credentials)
     raw_body = body if isinstance(body, str) else json.dumps(body)
     return client.post(
         _EXCHANGE_URL,
@@ -40,11 +62,11 @@ def _post_exchange(
 
 
 @pytest.mark.django_db
-def test_exchange_auth_rejects_missing_invalid_and_unconfigured_token(
+def test_exchange_auth_rejects_missing_invalid_inactive_and_insufficient_scope(
     client: Client,
-    settings: Any,
+    exchange_api_client: tuple[ApiClient, str],
 ) -> None:
-    settings.SECURITY_API_TOKEN = _TEST_API_TOKEN
+    api_client, raw_secret = exchange_api_client
     payload = {
         "packet_id": str(uuid4()),
         "event_type": "PULL",
@@ -53,19 +75,58 @@ def test_exchange_auth_rejects_missing_invalid_and_unconfigured_token(
         "payload": {},
     }
 
-    assert _post_exchange(client, payload, token=None).status_code == 401
-    assert _post_exchange(client, payload, token="wrong-token").status_code == 401
+    resp_missing = _post_exchange(client, payload)
+    assert resp_missing.status_code == 401
+    assert resp_missing["WWW-Authenticate"] == 'Basic realm="UralsFish API"'
 
-    settings.SECURITY_API_TOKEN = ""
-    assert _post_exchange(client, payload, token=_TEST_API_TOKEN).status_code == 401
+    resp_bearer = _post_exchange(client, payload, auth_header="Bearer legacy-token")
+    assert resp_bearer.status_code == 401
+    assert resp_bearer["WWW-Authenticate"] == 'Basic realm="UralsFish API"'
+
+    resp_unknown = _post_exchange(client, payload, credentials=("ghost_client", raw_secret))
+    assert resp_unknown.status_code == 401
+    assert resp_unknown["WWW-Authenticate"] == 'Basic realm="UralsFish API"'
+
+    resp_bad_secret = _post_exchange(
+        client,
+        payload,
+        credentials=(api_client.username, "wrong-secret"),
+    )
+    assert resp_bad_secret.status_code == 401
+    assert resp_bad_secret["WWW-Authenticate"] == 'Basic realm="UralsFish API"'
+
+    no_scope_client, no_scope_secret = get_api_client_service().create_client(
+        username="no_exchange_scope",
+        name="Клиент без exchange:sync",
+        scopes=(),
+    )
+    resp_403 = _post_exchange(
+        client,
+        payload,
+        credentials=(no_scope_client.username, no_scope_secret),
+    )
+    assert resp_403.status_code == 403
+    assert resp_403.json()["code"] == "insufficient_scope"
+    assert resp_403.json()["required"] == "exchange:sync"
+
+    get_api_client_service().update_client(
+        api_client.pk,
+        name=api_client.name,
+        scopes=("exchange:sync",),
+        is_active=False,
+    )
+    resp_inactive = _post_exchange(client, payload, credentials=(api_client.username, raw_secret))
+    assert resp_inactive.status_code == 401
+    assert resp_inactive["WWW-Authenticate"] == 'Basic realm="UralsFish API"'
 
 
 @pytest.mark.django_db
 def test_exchange_pull_returns_ordered_outbox_and_acks_without_inbound_record(
     client: Client,
-    settings: Any,
+    exchange_api_client: tuple[ApiClient, str],
 ) -> None:
-    settings.SECURITY_API_TOKEN = _TEST_API_TOKEN
+    api_client, raw_secret = exchange_api_client
+    creds = (api_client.username, raw_secret)
     repo = ExchangeRepository()
     first = repo.enqueue_outbox("CLIENT_SYNC", {"user_id": 1, "order_access_status": "pending"})
     second = repo.enqueue_outbox("CLIENT_SYNC", {"user_id": 2, "order_access_status": "approved"})
@@ -81,6 +142,7 @@ def test_exchange_pull_returns_ordered_outbox_and_acks_without_inbound_record(
             "ack_ids": [],
             "payload": {},
         },
+        credentials=creds,
     )
     assert resp_1.status_code == 200
     data_1 = resp_1.json()
@@ -101,6 +163,7 @@ def test_exchange_pull_returns_ordered_outbox_and_acks_without_inbound_record(
             "ack_ids": [first.id, first.id],
             "payload": {},
         },
+        credentials=creds,
     )
     assert resp_2.status_code == 200
     data_2 = resp_2.json()
@@ -122,17 +185,20 @@ def test_exchange_pull_returns_ordered_outbox_and_acks_without_inbound_record(
             "ack_ids": [first.id],
             "payload": {},
         },
+        credentials=creds,
     )
     assert resp_3.status_code == 200
     assert resp_3.json()["acked_count"] == 0
+    api_client.refresh_from_db()
+    assert api_client.last_used_at is not None
 
 
 @pytest.mark.django_db
 def test_exchange_client_sync_updates_user_without_echo_and_warns_missing_email(
     client: Client,
-    settings: Any,
+    exchange_api_client: tuple[ApiClient, str],
 ) -> None:
-    settings.SECURITY_API_TOKEN = _TEST_API_TOKEN
+    api_client, raw_secret = exchange_api_client
     user = User.objects.create_user(
         email="buyer@example.com",
         password="StrongPassword123!",
@@ -160,6 +226,7 @@ def test_exchange_client_sync_updates_user_without_echo_and_warns_missing_email(
                 ]
             },
         },
+        credentials=(api_client.username, raw_secret),
     )
 
     assert resp.status_code == 200
@@ -179,6 +246,7 @@ def test_exchange_client_sync_updates_user_without_echo_and_warns_missing_email(
     inbound = ExchangeInboundPacket.objects.get(packet_id=packet_id)
     assert inbound.event_type == "CLIENT_SYNC"
     assert inbound.schema_version == 1
+    assert inbound.api_client_id == api_client.pk
     assert inbound.warnings == data["warnings"]
     assert len(inbound.payload_sha256) == 64
 
@@ -186,9 +254,10 @@ def test_exchange_client_sync_updates_user_without_echo_and_warns_missing_email(
 @pytest.mark.django_db
 def test_exchange_duplicate_packet_is_idempotent_and_still_acks_outbox(
     client: Client,
-    settings: Any,
+    exchange_api_client: tuple[ApiClient, str],
 ) -> None:
-    settings.SECURITY_API_TOKEN = _TEST_API_TOKEN
+    api_client, raw_secret = exchange_api_client
+    creds = (api_client.username, raw_secret)
     user = User.objects.create_user(
         email="repeat@example.com",
         password="StrongPassword123!",
@@ -210,6 +279,7 @@ def test_exchange_duplicate_packet_is_idempotent_and_still_acks_outbox(
                 ]
             },
         },
+        credentials=creds,
     )
     assert first_resp.status_code == 200
     assert first_resp.json()["status"] == "processed"
@@ -238,7 +308,7 @@ def test_exchange_duplicate_packet_is_idempotent_and_still_acks_outbox(
             },
         }
     )
-    dup_resp = _post_exchange(client, raw_duplicate)
+    dup_resp = _post_exchange(client, raw_duplicate, credentials=creds)
 
     assert dup_resp.status_code == 200
     dup_data = dup_resp.json()
@@ -259,9 +329,10 @@ def test_exchange_duplicate_packet_is_idempotent_and_still_acks_outbox(
 @pytest.mark.django_db
 def test_exchange_packet_conflict_with_different_payload_returns_409(
     client: Client,
-    settings: Any,
+    exchange_api_client: tuple[ApiClient, str],
 ) -> None:
-    settings.SECURITY_API_TOKEN = _TEST_API_TOKEN
+    api_client, raw_secret = exchange_api_client
+    creds = (api_client.username, raw_secret)
     user = User.objects.create_user(
         email="conflict@example.com",
         password="StrongPassword123!",
@@ -282,6 +353,7 @@ def test_exchange_packet_conflict_with_different_payload_returns_409(
                 ]
             },
         },
+        credentials=creds,
     )
     assert ok_resp.status_code == 200
 
@@ -298,6 +370,7 @@ def test_exchange_packet_conflict_with_different_payload_returns_409(
                 ]
             },
         },
+        credentials=creds,
     )
     assert conflict_resp.status_code == 409
     assert "detail" in conflict_resp.json()
@@ -366,9 +439,9 @@ def test_exchange_packet_conflict_with_different_payload_returns_409(
 )
 def test_exchange_validation_errors_return_422(
     client: Client,
-    settings: Any,
+    exchange_api_client: tuple[ApiClient, str],
     invalid_body: dict[str, Any],
 ) -> None:
-    settings.SECURITY_API_TOKEN = _TEST_API_TOKEN
-    resp = _post_exchange(client, invalid_body)
+    api_client, raw_secret = exchange_api_client
+    resp = _post_exchange(client, invalid_body, credentials=(api_client.username, raw_secret))
     assert resp.status_code == 422

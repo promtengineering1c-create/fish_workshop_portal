@@ -33,6 +33,14 @@ class ExchangeInboundPacket(TimeStampedModel):
     payload_sha256 = models.CharField("SHA-256 канонического payload", max_length=64)
     warnings = models.JSONField("Предупреждения", default=list, blank=True)
     processed_at = models.DateTimeField("Время обработки")
+    api_client = models.ForeignKey(
+        "apiclient.ApiClient",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="inbound_packets",
+        verbose_name="API-клиент",
+    )
 
     class Meta:
         verbose_name = "Входящий пакет обмена"

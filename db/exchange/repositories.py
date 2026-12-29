@@ -56,6 +56,7 @@ class ExchangeRepository:
         payload_sha256: str,
         warnings: Sequence[str] = (),
         processed_at: datetime | None = None,
+        api_client_id: int | None = None,
     ) -> ExchangeInboundPacket:
         if schema_version < 1:
             raise ValueError("schema_version must be >= 1")
@@ -68,6 +69,7 @@ class ExchangeRepository:
             payload_sha256=payload_sha256,
             warnings=list(warnings),
             processed_at=current_time,
+            api_client_id=api_client_id,
         )
 
     def enqueue_outbox(

@@ -76,7 +76,9 @@ def test_app_config(tmp_path: Path) -> AppConfig:
             _env_file=(),
         ),
         security=SecuritySettings(
-            api_token=SecretStr("test-bearer-token-for-testing-only-1234567890"),
+            api_client_secret_pepper=SecretStr(
+                "test-api-client-secret-pepper-for-testing-only-123456"
+            ),
             rate_limit_per_minute=100,
             _env_file=(),
         ),

@@ -1,0 +1,30 @@
+{% extends "admin/change_form.html" %}
+{% load admin_urls %}
+
+{% block content %}
+  {{ block.super }}
+  {% if change and original and has_change_permission %}
+    <div class="module" style="margin-top: 24px; padding: 16px;">
+      <h2>Перевыпуск секрета API-клиента</h2>
+      <p>
+        Старый секрет для <strong>{{ original.username }}</strong> перестанет работать
+        сразу после перевыпуска. Новый секрет будет показан один раз.
+      </p>
+      <form
+        method="post"
+        action="{% url opts|admin_urlname:'regenerate_secret' original.pk|admin_urlquote %}"
+      >
+        {% csrf_token %}
+        <p>
+          <label>
+            <input type="checkbox" name="confirm_regenerate" value="1" required>
+            Подтверждаю немедленный отзыв текущего секрета
+          </label>
+        </p>
+        <div class="submit-row" style="margin: 12px 0 0; padding: 0; background: none; border: none; text-align: left;">
+          <input type="submit" value="Перевыпустить секрет" class="deletelink" style="padding: 10px 15px;">
+        </div>
+      </form>
+    </div>
+  {% endif %}
+{% endblock %}

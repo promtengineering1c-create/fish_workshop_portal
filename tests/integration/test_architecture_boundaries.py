@@ -9,6 +9,7 @@ from django.contrib import admin
 from django.contrib.auth.models import Group
 
 from backoffice.registry import build_admin_site
+from db.apiclient.models import ApiClient
 from db.catalog.models import Product
 from db.exchange.models import ExchangeInboundPacket, ExchangeOutboxEvent
 from db.orders.models import Order
@@ -33,6 +34,7 @@ FORBIDDEN_IMPORTS: dict[str, set[str]] = {
     "core": {"db", "integrations", "services", "web", "api", "backoffice", "cli", "config"},
     "db": {"services", "integrations", "web", "api", "backoffice", "cli", "config"},
     "services": {"integrations", "web", "api", "backoffice", "cli", "config"},
+    "api": {"db", "web", "backoffice", "cli"},
     "backoffice": {"config"},
 }
 
@@ -121,6 +123,7 @@ def test_workshop_admin_site_registry_and_django_checks() -> None:
     assert set(site._registry.keys()) == {
         Group,
         User,
+        ApiClient,
         Product,
         Order,
         BackgroundTask,

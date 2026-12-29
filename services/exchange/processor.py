@@ -13,7 +13,7 @@ from datetime import datetime
 import hashlib
 import json
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.db import transaction
 from django.utils import timezone
@@ -33,6 +33,10 @@ from services.exchange.handlers import (
     ExchangeHandlerRegistry,
     dispatch_exchange_event,
 )
+
+if TYPE_CHECKING:
+    from db.apiclient.models import ApiClient
+
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +70,17 @@ class ExchangeProcessor:
         self._outgoing_limit = outgoing_limit
         self._now_fn = now_fn
 
-    def process(self, request: ExchangeRequest) -> ExchangeResponse:
+    def process(
+        self,
+        request: ExchangeRequest,
+        *,
+        actor: ApiClient | None = None,
+    ) -> ExchangeResponse:
         """Обрабатывает входящий конверт от 1С и возвращает ответ с исходящей очередью."""
         now = self._now_fn()
         if isinstance(request, PullRequest):
             return self._process_pull(request, now=now)
-        return self._process_data_packet(request, now=now)
+        return self._process_data_packet(request, now=now, actor=actor)
 
     def _process_pull(
         self,
@@ -97,6 +106,7 @@ class ExchangeProcessor:
         request: ExchangeRequest,
         *,
         now: datetime,
+        actor: ApiClient | None = None,
     ) -> ExchangeResponse:
         payload_dict = self._dump_payload(request.payload)
         payload_sha256 = compute_canonical_payload_sha256(payload_dict)
@@ -115,9 +125,10 @@ class ExchangeProcessor:
                     or existing.payload_sha256 != payload_sha256
                 ):
                     logger.warning(
-                        "Exchange packet conflict (409): packet_id=%s "
+                        "Exchange packet conflict (409): packet_id=%s actor=%s "
                         "stored=(%s@v%s, sha256=%s) incoming=(%s@v%s, sha256=%s)",
                         request.packet_id,
+                        actor.username if actor is not None else "<none>",
                         existing.event_type,
                         existing.schema_version,
                         existing.payload_sha256,
@@ -146,6 +157,7 @@ class ExchangeProcessor:
                     payload_sha256=payload_sha256,
                     warnings=warnings,
                     processed_at=now,
+                    api_client_id=actor.pk if actor is not None else None,
                 )
                 status = "processed"
 

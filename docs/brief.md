@@ -122,6 +122,9 @@ APP_ENV=development .venv/bin/python manage.py showmigrations <app_label>
 при внесении изменений в модель
 ls -la db/users/migrations/
 
+## Поиск по вложению
+grep -rnI --exclude-dir={.git,.venv,__pycache__} "SECURITY_API_TOKEN"
+
 # ЗАПУСК
 
 # Проверка запуска 

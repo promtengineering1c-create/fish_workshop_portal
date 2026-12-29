@@ -17,6 +17,7 @@ LOCAL_APPS = [
     "db.users.apps.UsersConfig",
     "db.catalog.apps.CatalogConfig",
     "db.tasks.apps.TasksConfig",
+    "db.apiclient.apps.ApiClientConfig",
     "db.exchange.apps.ExchangeConfig",
     "db.orders.apps.OrdersConfig",
     "cli.apps.CliConfig",
@@ -179,7 +180,9 @@ MAP_ROUTE_URL = config.map.route_url
 REDIS_URL = config.redis.url
 REDIS_SOCKET_CONNECT_TIMEOUT = config.redis.socket_connect_timeout
 REDIS_SOCKET_TIMEOUT = config.redis.socket_timeout
-SECURITY_API_TOKEN = config.security.api_token.get_secret_value()
+SECURITY_API_CLIENT_SECRET_PEPPER = (
+    config.security.api_client_secret_pepper.get_secret_value()
+)
 SECURITY_RATE_LIMIT_PER_MINUTE = config.security.rate_limit_per_minute
 SECURITY_AUTH_RATE_LIMIT_PER_MINUTE = config.security.auth_rate_limit_per_minute
 SECURITY_LOGIN_MAX_FAILED_ATTEMPTS = config.security.login_max_failed_attempts

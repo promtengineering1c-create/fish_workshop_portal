@@ -80,4 +80,34 @@ def verify_otp_hash(
     return hmac.compare_digest(
         hash_otp_code(user_id, purpose, code, secret=secret),
         stored_hash,
-    )    
+    )
+
+
+def generate_api_secret(nbytes: int = DEFAULT_API_SECRET_BYTES) -> str:
+    """Генерирует криптостойкий секрет API-клиента (по умолчанию 256 бит энтропии)."""
+    return generate_token(nbytes)
+
+
+def hash_api_secret(raw_secret: str, *, pepper: str) -> str:
+    """Возвращает префиксированный HMAC-SHA256 хеш секрета API-клиента ('hmac-sha256:<64 hex>')."""
+    if not raw_secret or not pepper:
+        raise ValueError("raw_secret and pepper must be non-empty strings")
+    digest = hmac.new(
+        pepper.encode("utf-8"),
+        raw_secret.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{API_SECRET_HASH_PREFIX}{digest}"
+
+
+def verify_api_secret(raw_secret: str, stored_hash: str, *, pepper: str) -> bool:
+    """Парсит префикс алгоритма и сравнивает хеш секрета за постоянное время."""
+    if not raw_secret or not stored_hash or not pepper:
+        return False
+    algorithm, sep, _digest = stored_hash.partition(":")
+    if not sep:
+        return False
+    if algorithm == API_SECRET_HASH_ALGORITHM:
+        expected = hash_api_secret(raw_secret, pepper=pepper)
+        return hmac.compare_digest(expected, stored_hash)
+    return False

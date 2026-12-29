@@ -39,16 +39,25 @@ class ExchangeInboundPacketAdmin(_ReadOnlyExchangeAdmin):
         "packet_id",
         "event_type",
         "schema_version",
+        "api_client",
         "processed_at",
         "created_at",
     )
-    list_filter = ("event_type", "schema_version")
-    search_fields = ("=id", "=packet_id", "event_type", "payload_sha256")
+    list_select_related = ("api_client",)
+    list_filter = ("event_type", "schema_version", "api_client")
+    search_fields = (
+        "=id",
+        "=packet_id",
+        "event_type",
+        "payload_sha256",
+        "api_client__username",
+    )
     readonly_fields = (
         "id",
         "packet_id",
         "event_type",
         "schema_version",
+        "api_client",
         "payload",
         "payload_sha256",
         "warnings",
