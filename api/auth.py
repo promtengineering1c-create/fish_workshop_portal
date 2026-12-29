@@ -1,21 +1,35 @@
-"""Аутентификация REST API обмена 1С <-> Django по Bearer-токену."""
+"""HTTP Basic Auth для REST API (ADR-013) с проверкой scopes и передачей IP в аудит."""
 
 from __future__ import annotations
 
-import hmac
+from typing import Any
 
-from django.conf import settings
 from django.http import HttpRequest
-from ninja.security import HttpBearer
+from ninja.security import HttpBasicAuth
+
+from config.container import get_api_client_service
+from core.http import get_client_ip
+
+API_AUTH_ATTEMPTED_ATTR = "_api_auth_attempted"
 
 
-class ExchangeBearerAuth(HttpBearer):
-    """Проверяет Bearer-токен 1С за постоянное время."""
+class ApiBasicAuth(HttpBasicAuth):
+    """Проверяет HTTP Basic Auth через ApiClientService и опциональный scope."""
 
-    def authenticate(self, request: HttpRequest, token: str) -> str | None:
-        expected = getattr(settings, "SECURITY_API_TOKEN", "")
-        if not token or not expected:
-            return None
-        if hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
-            return "1c_exchange"
-        return None
+    def __init__(self, required_scope: str | None = None) -> None:
+        super().__init__()
+        self.required_scope = required_scope
+
+    def authenticate(
+        self,
+        request: HttpRequest,
+        username: str,
+        password: str,
+    ) -> Any:
+        setattr(request, API_AUTH_ATTEMPTED_ATTR, True)
+        return get_api_client_service().authenticate(
+            username,
+            password,
+            required_scope=self.required_scope,
+            remote_ip=get_client_ip(request),
+        )
