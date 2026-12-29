@@ -201,7 +201,8 @@ def get_api_client_repository() -> ApiClientRepository:
 def get_api_client_service() -> ApiClientService:
     return ApiClientService(
         repository=get_api_client_repository(),
-        secret_pepper=settings.SECURITY_API_CLIENT_SECRET_PEPPER,
+        secret_bytes=settings.SECURITY_API_CLIENT_SECRET_BYTES,
+        last_used_throttle_seconds=settings.SECURITY_API_CLIENT_LAST_USED_THROTTLE_SECONDS,
     )
 
 

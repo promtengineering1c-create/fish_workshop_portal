@@ -9,7 +9,7 @@ import hashlib
 import hmac
 import secrets
 
-DEFAULT_API_SECRET_BYTES = 32
+DEFAULT_TOKEN_BYTES = 32
 MIN_TOKEN_BYTES = 16
 DEFAULT_OTP_DIGITS = 6
 MIN_OTP_DIGITS = 4
@@ -83,8 +83,13 @@ def verify_otp_hash(
     )
 
 
-def generate_api_secret(nbytes: int = DEFAULT_API_SECRET_BYTES) -> str:
-    """Генерирует криптостойкий секрет API-клиента (по умолчанию 256 бит энтропии)."""
+API_SECRET_HASH_ALGORITHM = "hmac-sha256"
+_API_SECRET_HASH_PREFIX = f"{_API_SECRET_HASH_ALGORITHM}:"
+_API_SECRET_DUMMY_HASH = f"{_API_SECRET_HASH_PREFIX}{'0' * 64}"
+
+
+def generate_api_secret(nbytes: int) -> str:
+    """Генерирует криптостойкий секрет API-клиента заданной энтропии в байтах."""
     return generate_token(nbytes)
 
 
@@ -97,17 +102,29 @@ def hash_api_secret(raw_secret: str, *, pepper: str) -> str:
         raw_secret.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
-    return f"{API_SECRET_HASH_PREFIX}{digest}"
+    return f"{_API_SECRET_HASH_PREFIX}{digest}"
 
 
-def verify_api_secret(raw_secret: str, stored_hash: str, *, pepper: str) -> bool:
-    """Парсит префикс алгоритма и сравнивает хеш секрета за постоянное время."""
-    if not raw_secret or not stored_hash or not pepper:
+def verify_api_secret(
+    raw_secret: str,
+    stored_hash: str | None,
+    *,
+    pepper: str,
+) -> bool:
+    """
+    Парсит префикс алгоритма и сравнивает хеш секрета за постоянное время.
+    При пустом stored_hash выполняет фиктивную проверку (anti-enumeration) и возвращает False.
+    """
+    if not raw_secret or not pepper:
         return False
+    if not stored_hash:
+        expected = hash_api_secret(raw_secret, pepper=pepper)
+        hmac.compare_digest(expected, _API_SECRET_DUMMY_HASH)
+        return False    
     algorithm, sep, _digest = stored_hash.partition(":")
     if not sep:
         return False
-    if algorithm == API_SECRET_HASH_ALGORITHM:
+    if algorithm == _API_SECRET_HASH_ALGORITHM:
         expected = hash_api_secret(raw_secret, pepper=pepper)
         return hmac.compare_digest(expected, stored_hash)
     return False

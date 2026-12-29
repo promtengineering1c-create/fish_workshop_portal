@@ -23,7 +23,6 @@ from core.exceptions import (
     InsufficientScopeError,
 )
 from core.security import (
-    API_SECRET_DUMMY_HASH,
     generate_api_secret,
     hash_api_secret,
     verify_api_secret,
@@ -33,7 +32,6 @@ from db.apiclient.repositories import ApiClientRepository
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_LAST_USED_THROTTLE_SECONDS = 300
 _USERNAME_RE = re.compile(API_CLIENT_USERNAME_REGEX)
 _VALID_SCOPES: frozenset[str] = frozenset(ApiScope.values)
 _MAX_USERNAME_LENGTH = 64
@@ -90,15 +88,19 @@ class ApiClientService:
         *,
         repository: ApiClientRepository,
         secret_pepper: str,
-        last_used_throttle_seconds: int = DEFAULT_LAST_USED_THROTTLE_SECONDS,
+        secret_bytes: int,
+        last_used_throttle_seconds: int,
         now_fn: Callable[[], datetime] = timezone.now,
     ) -> None:
         if not secret_pepper:
             raise ValueError("secret_pepper must be a non-empty string")
-        if last_used_throttle_seconds < 0:
+        if isinstance(secret_bytes, bool) or secret_bytes < 16:
+            raise ValueError("secret_bytes must be >= 16")
+        if isinstance(last_used_throttle_seconds, bool) or last_used_throttle_seconds < 0:
             raise ValueError("last_used_throttle_seconds must be >= 0")
         self._repo = repository
         self._pepper = secret_pepper
+        self._secret_bytes = secret_bytes
         self._throttle_delta = timedelta(seconds=last_used_throttle_seconds)
         self._now_fn = now_fn
 
@@ -118,14 +120,11 @@ class ApiClientService:
         scope_value = _normalize_scope_value(required_scope)
         client = self._repo.get_by_username(username) if username else None
 
-        # Anti-enumeration: всегда вычисляем HMAC и compare_digest до ветвления по статусу,
-        # чтобы время ответа не раскрывало существование username и флаг is_active.
-        target_hash = (
-            client.secret_hash if client is not None else API_SECRET_DUMMY_HASH
-        )
+        # Anti-enumeration: при client is None передаём None в verify_api_secret,
+        # который внутри выполнит фиктивный HMAC + compare_digest за постоянное время.
         secret_ok = verify_api_secret(
             raw_secret,
-            target_hash,
+            client.secret_hash if client is not None else None,
             pepper=self._pepper,
         )
 
@@ -189,7 +188,7 @@ class ApiClientService:
         clean_name = _validate_name(name)
         clean_scopes = _normalize_scopes(scopes)
 
-        raw_secret = generate_api_secret()
+        raw_secret = generate_api_secret(self._secret_bytes)
         secret_hash = hash_api_secret(raw_secret, pepper=self._pepper)
 
         try:
@@ -236,7 +235,7 @@ class ApiClientService:
 
     def regenerate_secret(self, client_id: int) -> tuple[ApiClient, str]:
         """Перевыпускает секрет клиента и возвращает пару (обновлённый клиент, новый секрет)."""
-        raw_secret = generate_api_secret()
+        raw_secret = generate_api_secret(self._secret_bytes)
         secret_hash = hash_api_secret(raw_secret, pepper=self._pepper)
 
         updated = self._repo.update_secret_hash(

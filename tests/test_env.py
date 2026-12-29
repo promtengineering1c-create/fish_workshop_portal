@@ -111,25 +111,50 @@ def test_django_settings_public_base_url_validation() -> None:
             )
 
 
-def test_security_settings_api_token_min_length_and_otp_timings() -> None:
-    for bad_token in ("", "   ", "short-token", "   " + "a" * 31 + "   "):
+def test_security_settings_api_client_params_and_otp_timings() -> None:
+    for bad_pepper in ("", "   ", "short-pepper", "   " + "a" * 31 + "   "):
         with pytest.raises(ValidationError):
-            SecuritySettings(api_token=bad_token, _env_file=())
+            SecuritySettings(api_client_secret_pepper=bad_pepper, _env_file=())
 
-    valid = SecuritySettings(api_token="a" * 32, _env_file=())
-    assert valid.api_token.get_secret_value() == "a" * 32
+    valid = SecuritySettings(api_client_secret_pepper="a" * 32, _env_file=())
+    assert valid.api_client_secret_pepper.get_secret_value() == "a" * 32
+    assert valid.api_client_secret_bytes == 32
+    assert valid.api_client_last_used_throttle_seconds == 300
     assert valid.otp_ttl_seconds == 600
     assert valid.otp_max_attempts == 5
     assert valid.otp_resend_cooldown_seconds == 60
     assert valid.password_reset_ttl_seconds == 86400
     assert valid.unverified_user_ttl_seconds == 86400
 
+    for bad_secret_bytes in (15, 129):
+        with pytest.raises(ValidationError):
+            SecuritySettings(
+                api_client_secret_pepper="a" * 32,
+                api_client_secret_bytes=bad_secret_bytes,
+                _env_file=(),
+            )
+
+    for bad_throttle in (-1, 3601):
+        with pytest.raises(ValidationError):
+            SecuritySettings(
+                api_client_secret_pepper="a" * 32,
+                api_client_last_used_throttle_seconds=bad_throttle,
+                _env_file=(),
+            )
+
+    no_throttle = SecuritySettings(
+        api_client_secret_pepper="a" * 32,
+        api_client_last_used_throttle_seconds=0,
+        _env_file=(),
+    )
+    assert no_throttle.api_client_last_used_throttle_seconds == 0
+
     with pytest.raises(
         ValidationError,
         match="SECURITY_OTP_RESEND_COOLDOWN_SECONDS must be < SECURITY_OTP_TTL_SECONDS",
     ):
         SecuritySettings(
-            api_token="a" * 32,
+            api_client_secret_pepper="a" * 32,
             otp_ttl_seconds=60,
             otp_resend_cooldown_seconds=60,
             _env_file=(),
@@ -140,7 +165,7 @@ def test_security_settings_api_token_min_length_and_otp_timings() -> None:
         match="SECURITY_UNVERIFIED_USER_TTL_SECONDS must be > SECURITY_OTP_TTL_SECONDS",
     ):
         SecuritySettings(
-            api_token="a" * 32,
+            api_client_secret_pepper="a" * 32,
             otp_ttl_seconds=3600,
             unverified_user_ttl_seconds=3600,
             _env_file=(),

@@ -183,6 +183,10 @@ REDIS_SOCKET_TIMEOUT = config.redis.socket_timeout
 SECURITY_API_CLIENT_SECRET_PEPPER = (
     config.security.api_client_secret_pepper.get_secret_value()
 )
+SECURITY_API_CLIENT_SECRET_BYTES = config.security.api_client_secret_bytes
+SECURITY_API_CLIENT_LAST_USED_THROTTLE_SECONDS = (
+    config.security.api_client_last_used_throttle_seconds
+)
 SECURITY_RATE_LIMIT_PER_MINUTE = config.security.rate_limit_per_minute
 SECURITY_AUTH_RATE_LIMIT_PER_MINUTE = config.security.auth_rate_limit_per_minute
 SECURITY_LOGIN_MAX_FAILED_ATTEMPTS = config.security.login_max_failed_attempts

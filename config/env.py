@@ -164,6 +164,8 @@ class SecuritySettings(_BaseDomainSettings):
     model_config = SettingsConfigDict(env_prefix="SECURITY_")
 
     api_client_secret_pepper: HighEntropySecretStr
+    api_client_secret_bytes: Annotated[int, Field(ge=16, le=128)] = 32
+    api_client_last_used_throttle_seconds: Annotated[int, Field(ge=0, le=3600)] = 300
     rate_limit_per_minute: Annotated[int, Field(gt=0)] = 60
     auth_rate_limit_per_minute: Annotated[int, Field(gt=0)] = 10
     login_max_failed_attempts: Annotated[int, Field(ge=1, le=20)] = 5
