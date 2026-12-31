@@ -123,7 +123,12 @@ APP_ENV=development .venv/bin/python manage.py showmigrations <app_label>
 ls -la db/users/migrations/
 
 ## Поиск по вложению
-grep -rnI --exclude-dir={.git,.venv,__pycache__} "SECURITY_API_TOKEN"
+grep -rnI --exclude-dir={.git,.venv,__pycache__} "ExchangeBearerAuth"
+
+## Исправление ошибок с помощью ruff
+
+ruff check //--fix // --select // --ignore // --extend-select // --extend-select //core/security.py
+ruff format //core/security.py
 
 # ЗАПУСК
 
@@ -175,7 +180,8 @@ uv run pytest tests/test_static.py -m "not django_db"
 ./scripts/dev_host.sh manage.py migrate
 
 ## 3. Прогон pytest (в т.ч. @pytest.mark.django_db и тесты RedisRateLimiter)
-./scripts/dev_host.sh -m pytest //tests/integration/test_orders.py
+./scripts/dev_host.sh -m pytest // tests/test_env.py tests/unit/test_security.py tests/integration/test_architecture_boundaries.py tests/integration/test_exchange_api.py tests/test_apiclient.py
+
 ./scripts/dev_host.sh -m pytest --reuse-db   # ускоренный повторный прогон
 
 ## 4. Закрыть порты

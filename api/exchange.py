@@ -6,7 +6,7 @@ from django.http import HttpRequest
 from ninja import Body, Router
 from pydantic import BaseModel
 
-from api.auth import ExchangeBearerAuth
+from api.auth import ApiBasicAuth
 from config.container import get_exchange_processor
 from services.exchange.contracts import ExchangeRequest, ExchangeResponse
 
@@ -20,7 +20,7 @@ exchange_router = Router(tags=["exchange"])
 
 @exchange_router.post(
     "/",
-    auth=ExchangeBearerAuth(),
+    auth=ApiBasicAuth(required_scope="exchange:sync"),
     response={
         200: ExchangeResponse,
         401: ErrorResponse,
@@ -33,4 +33,7 @@ def handle_exchange_packet(
     payload: Body[ExchangeRequest],
 ) -> ExchangeResponse:
     """Принимает PULL или data-пакет от 1С и возвращает статус обработки и батч outbox."""
-    return get_exchange_processor().process(payload)
+    return get_exchange_processor().process(
+        payload,
+        actor=getattr(request, "auth", None),
+    )

@@ -17,6 +17,7 @@ dependencies = [
     "pydantic-settings~=2.16",
     "pyyaml>=6.0.0,<7.0.0",
     "redis>=8.1.0",
+    "ruff>=0.17.3",
     "whitenoise~=6.12",
 ]
 
@@ -39,3 +40,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 ignore = ["ISC002"]
+select = [
+    "E",  # E (Errors) — ошибки PEP 8
+    "F",  # F (Pyflakes) — логические ошибки 
+    "W",  # W (Warnings) — предупреждения PEP 8 
+    "I",  # I (Imports) — сортировка импортов
+    "UP", # UP — предложения обновить устаревший синтаксис
+    "B",  # B — ловушки из flake8-bugbear (частые ошибки) # noqa: B018
+    "SIM" # SIM — упрощения кода
+    ]  # fmt: off / # fmt: on

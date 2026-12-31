@@ -238,6 +238,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "redis" },
+    { name = "ruff" },
     { name = "whitenoise" },
 ]
 
@@ -263,6 +264,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = "~=2.16" },
     { name = "pyyaml", specifier = ">=6.0.0,<7.0.0" },
     { name = "redis", specifier = ">=8.1.0" },
+    { name = "ruff", specifier = ">=0.17.3" },
     { name = "whitenoise", specifier = "~=6.12" },
 ]
 

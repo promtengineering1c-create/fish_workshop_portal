@@ -28,7 +28,8 @@
   * `exceptions.py` — иерархия доменных исключений (`FishWorkshopError` и наследники).
   * `interfaces.py` — протоколы/ABC (`IStorage`, `ICatalogXlsxParser`, `IXlsxRenderer`, `IOrderXlsxRenderer`, `IOrderFactXlsxParser`, `IRateLimiter`, `ICaptchaProvider`, `IMailer`, `IExchangeGateway`, `IChannelAdapter`).
   * `phones.py` — валидация и нормализация телефонов РФ в `+7XXXXXXXXXX`.
-  * `security.py` — чистые криптопримитивы генерации/хеширования OTP и токенов (ADR-007).
+  * `http.py` — извлечение реального клиентского IP за Nginx (`get_client_ip`).
+  * `security.py` — чистые криптопримитивы генерации/хеширования OTP, токенов и секретов API-клиентов (ADR-007).
 
 ## Слой данных (`db/`)
 
@@ -36,6 +37,7 @@
 * `db/catalog/` — `apps.py`, `models.py` (плоский `Product`), `repositories.py`, `migrations/` (`0001`).
 * `db/orders/` — `apps.py`, `models.py` (`Order`, `OrderItem` с `revision` и `line_id`), `repositories.py`, `migrations/` (`0001`–`0002`).
 * `db/exchange/` — `apps.py`, `models.py` (`ExchangeInboundPacket`, `ExchangeOutboxEvent`), `repositories.py`, `migrations/` (`0001`).
+* `db/apiclient/` — `apps.py`, `models.py` (`ApiClient`, `ApiScope`), `repositories.py`, `migrations/`.
 * `db/tasks/` — `apps.py`, `models.py` (`BackgroundTask`), `repositories.py` (`SKIP LOCKED`, `locked_until`), `README.md`, `migrations/` (`0001`).
 
 ## Прикладные сервисы (`services/`)
@@ -46,6 +48,7 @@
 * `price_delivery_service.py` — выдача прайса и постановка задач разовой отправки на Email (лимиты, капча, Honeypot).
 * `order_service.py` — жизненный цикл B2C-заявок, черновики `DRAFT`, `apply_facts()`, round-trip `.xlsx`, контроль `revision`.
 * `subscription_service.py` — 3-шаговая подписка (`JSONField`-анкета, согласие 152-ФЗ/ФЗ-38, `SUB_SYNC`/`UNSUB_EVENT`).
+* `apiclient_service.py` — аутентификация сервисных API-клиентов по HTTP Basic Auth, anti-enumeration, `scopes`, троттлинг `last_used_at` и управление секретами.
 * `exchange/`
   * `contracts.py` — Pydantic v2 контракты обмена 1С <-> Django (ADR-002).
   * `processor.py` — транзакционный процессор `PULL`, `pg_advisory_xact_lock`, SHA-256 дедупликация, `ack_ids` и outbox.
@@ -72,15 +75,17 @@
 ## Входные интерфейсы (`web/`, `api/`, `backoffice/`, `cli/`)
 
 * `api/`
-  * `routers.py` — конфигурация `NinjaAPI`, обработчики ошибок `409`/`422` и роутеры.
-  * `auth.py` — constant-time `ExchangeBearerAuth`.
-  * `exchange.py` — эндпоинт `POST /api/v1/exchange/`.
+  * `routers.py` — конфигурация `NinjaAPI`, обработчики ошибок `401`/`403`/`409`/`422` и роутеры.
+  * `auth.py` — HTTP Basic Auth `ApiBasicAuth` с проверкой `scopes` и передачей IP в аудит.
+  * `exchange.py` — эндпоинт `POST /api/v1/exchange/` (scope `exchange:sync`).
 * `backoffice/` *(изолированный слой Django Admin, ADR-013)*
   * `site.py` / `registry.py` — явный `WorkshopAdminSite` с DI-фабриками и регистрация моделей без `autodiscover`.
   * `users.py` — `UserAdmin` (без `username`, модерация `order_access_status` через `AccountService`).
+  * `apiclient.py` — `ApiClientAdmin` (выбор `scopes`, перевыпуск секрета через `ApiClientService`, одноразовый показ с `Cache-Control: no-store`, запрет удаления).
   * `catalog.py` — read-only `Product` + маршрут `import-xlsx/`.
   * `orders.py` — read-only `Order`/`OrderItem` + кастомные маршруты `mark_in_progress`, `set_facts`, `upload_facts`, `set_delivery`, `download-xlsx`, `mark_received`, `cancel`.
   * `exchange.py` / `tasks.py` — read-only диагностика шины обмена и очереди `BackgroundTask` (с маскированием `payload`).
+  * `templates/admin/apiclient/apiclient/` — `change_form.html`, `secret_once.html`.
   * `templates/admin/catalog/product/` — `change_list.html`, `import_xlsx.html`.
   * `templates/admin/orders/order/` — `change_form.html`, `set_facts.html`, `upload_facts.html`.
 * `web/`
